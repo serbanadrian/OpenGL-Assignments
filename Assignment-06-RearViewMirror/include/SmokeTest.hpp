@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Camera.hpp"
+#include "Passes.hpp"
 #include "Scene.hpp"
 #include <algorithm>
 #include <filesystem>
@@ -18,6 +18,105 @@ inline void require(bool ok, const char* message)
 
 using Image = std::vector<unsigned char>;
 
+inline GLint state(GLenum key)
+{
+    GLint value = 0;
+    glGetIntegerv(key, &value);
+    return value;
+}
+
+inline void checkTarget(int w, int h, bool custom)
+{
+    GLint viewport[4]{};
+    glGetIntegerv(GL_VIEWPORT, viewport);
+    require(!viewport[0] && !viewport[1] && viewport[2] == w && viewport[3] == h,
+            "Unexpected viewport");
+    const int draw = state(GL_DRAW_FRAMEBUFFER_BINDING);
+    require(draw == state(GL_READ_FRAMEBUFFER_BINDING) && (draw != 0) == custom,
+            "Unexpected framebuffer bindings");
+    const int buffer = custom ? GL_COLOR_ATTACHMENT0 : GL_BACK;
+    require(state(GL_DRAW_BUFFER) == buffer && state(GL_READ_BUFFER) == buffer,
+            "Unexpected draw/read buffer");
+}
+
+struct Handles {
+    GLuint framebuffer, color, depth;
+    void checkDeleted() const
+    {
+        require(!glIsFramebuffer(framebuffer) && !glIsTexture(color) &&
+                !glIsRenderbuffer(depth), "Resource still live");
+    }
+};
+
+inline Handles inspect(const Framebuffer& target, int w, int h)
+{
+    target.bind();
+    require(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE,
+            "Incomplete framebuffer");
+    auto attachment = [](GLenum point, GLenum field) {
+        GLint value = 0;
+        glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, point, field, &value);
+        return GLuint(value);
+    };
+    Handles ids{GLuint(state(GL_FRAMEBUFFER_BINDING)),
+                attachment(GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME),
+                attachment(GL_DEPTH_ATTACHMENT, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME)};
+    require(ids.color == target.texture() && target.width() == w && target.height() == h &&
+            attachment(GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE) == GL_TEXTURE &&
+            attachment(GL_DEPTH_ATTACHMENT, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE) == GL_RENDERBUFFER,
+            "Incorrect attachments");
+    glBindTexture(GL_TEXTURE_2D, ids.color);
+    glBindRenderbuffer(GL_RENDERBUFFER, ids.depth);
+    auto color = [](GLenum key) {
+        GLint value = 0;
+        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, key, &value);
+        return value;
+    };
+    auto depth = [](GLenum key) {
+        GLint value = 0;
+        glGetRenderbufferParameteriv(GL_RENDERBUFFER, key, &value);
+        return value;
+    };
+    require(color(GL_TEXTURE_WIDTH) == w && color(GL_TEXTURE_HEIGHT) == h &&
+            color(GL_TEXTURE_INTERNAL_FORMAT) == GL_RGB8 &&
+            depth(GL_RENDERBUFFER_WIDTH) == w && depth(GL_RENDERBUFFER_HEIGHT) == h &&
+            depth(GL_RENDERBUFFER_INTERNAL_FORMAT) == GL_DEPTH_COMPONENT24,
+            "Wrong storage format or size");
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glBindRenderbuffer(GL_RENDERBUFFER, 0);
+    std::cout << "Complete RGB8 texture + D24 renderbuffer " << w << "x" << h << '\n';
+    return ids;
+}
+
+inline void compare(const Image& a, const Image& b, int width = 0, int height = 0)
+{
+    int maximum = 0;
+    size_t changed = 0, sum = 0;
+    require(a.size() == b.size(), "Comparison dimensions differ");
+    for (size_t i = 0; i < a.size(); i += 3) {
+        int delta = 0;
+        for (int c = 0; c < 3; ++c) {
+            const int d = std::abs(a[i+c]-b[i+c]);
+            sum += d;
+            delta = std::max(delta, d);
+        }
+        if (delta > (width ? 1 : 0)) {
+            require(width > 0, "Repeated rendering changed");
+            // Slat underside meets the shutter at y=2.012, z=11.74.
+            const float scale = height / (2 * std::tan(glm::radians(22.5f)) * 11.74f);
+            const float x = float((i/3)%width)+0.5f, y = float((i/3)/width)+0.5f;
+            require(std::abs(x-width*0.5f) <= 2.45f*scale+1 &&
+                    std::abs(y-height*0.5f-0.412f*scale) <= 0.5f && delta <= 80,
+                    "Unexpected discrepancy outside shutter seam or excessive contrast");
+        }
+        changed += delta != 0;
+        maximum = std::max(maximum, delta);
+    }
+    std::cout << "RGB max " << maximum << " MAE " << double(sum)/a.size()
+              << " changed " << changed << " (" << 300.0*changed/a.size() << "%)\n";
+    require(double(sum)/a.size() < 0.05 && changed <= a.size()/300, "RGB mismatch");
+}
+
 inline void validate(const Scene& scene, int w, int h)
 {
     Camera camera;
@@ -34,33 +133,44 @@ inline void validate(const Scene& scene, int w, int h)
     require(camera.view() == initial, "Rear view modified the camera");
     std::cout << "Camera reset and non-mutating rear view passed\n";
 
-    std::filesystem::create_directories("build/phase1");
-    const auto projection = glm::perspective(glm::radians(camera.fov), float(w)/h, 0.1f, 80.f);
-    const size_t count = size_t(w) * h;
-    std::vector<float> depth(count);
-    auto capture = [&](const char* name, const glm::mat4& view) {
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-        scene.render(view, projection, camera.position);
-        Image rgb(3 * count);
-        glReadBuffer(GL_BACK);
+    std::filesystem::create_directories("build/phase2");
+    auto projection = glm::perspective(glm::radians(camera.fov), float(w)/h, 0.1f, 80.f);
+    Framebuffer target(640, 240);
+    inspect(target, 640, 240);
+    const size_t count = size_t(w)*h;
+    std::vector<float> depth;
+    auto read = [&](const char* name, int width, int height, bool custom, bool preview = false) {
+        checkTarget(width, height, custom);
+        const size_t pixels = size_t(width)*height;
+        depth.resize(pixels);
+        Image rgb(3 * pixels);
         glPixelStorei(GL_PACK_ALIGNMENT, 1);
-        glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, rgb.data());
-        glReadPixels(0, 0, w, h, GL_DEPTH_COMPONENT, GL_FLOAT, depth.data());
+        glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, rgb.data());
+        glReadPixels(0, 0, width, height, GL_DEPTH_COMPONENT, GL_FLOAT, depth.data());
         glPixelStorei(GL_PACK_ALIGNMENT, 4);
         require(glGetError() == GL_NO_ERROR, "GL error drawing or reading frame");
         size_t covered = 0;
         for (auto z : depth) covered += z < 1;
         auto range = std::minmax_element(rgb.begin(), rgb.end());
-        std::cout << name << " " << w << "x" << h << " depth pixels " << covered
+        std::cout << name << " " << width << "x" << height << " depth pixels " << covered
                   << ", RGB range " << int(*range.first) << "-" << int(*range.second) << '\n';
-        require(covered > count/2 && *range.second - *range.first > 60, "Empty scene");
-        std::ofstream file(std::string("build/phase1/") + name + ".ppm", std::ios::binary);
+        require((preview || covered > pixels/2) && *range.second - *range.first > 60, "Empty scene");
+        if (!name[0]) return rgb;
+        std::ofstream file(std::string("build/phase2/") + name + ".ppm", std::ios::binary);
         file.exceptions(std::ios::failbit | std::ios::badbit);
-        file << "P6\n" << w << ' ' << h << "\n255\n";
-        for (int y = h-1; y >= 0; --y)
-            file.write(reinterpret_cast<const char*>(rgb.data() + size_t(y)*w*3), w*3);
+        file << "P6\n" << width << ' ' << height << "\n255\n";
+        for (int y = height-1; y >= 0; --y)
+            file.write(reinterpret_cast<const char*>(rgb.data() + size_t(y)*width*3), width*3);
         file.close();
         return rgb;
+    };
+
+    auto capture = [&](const char* name, const glm::mat4& view) {
+        renderRear(scene, camera, target);
+        checkTarget(640, 240, true);
+        beginWindow(w, h);
+        scene.render(view, projection, camera.position);
+        return read(name, w, h, false);
     };
 
     // Test a 9x9 patch around a known world point. Depth distinguishes the
@@ -109,9 +219,121 @@ inline void validate(const Scene& scene, int w, int h)
     }
     std::cout << "Changed front/rear pixels (>15): " << changed << "/" << count << '\n';
     require(changed > count/10, "Views too similar");
+    const auto referenceDepth = depth;
+    auto bits = [](GLenum point, GLenum key) {
+        GLint value = 0;
+        glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, point, key, &value);
+        return value;
+    };
+    std::cout << "Window RGB/depth bits "
+              << bits(GL_BACK_LEFT,GL_FRAMEBUFFER_ATTACHMENT_RED_SIZE) << "/"
+              << bits(GL_BACK_LEFT,GL_FRAMEBUFFER_ATTACHMENT_GREEN_SIZE) << "/"
+              << bits(GL_BACK_LEFT,GL_FRAMEBUFFER_ATTACHMENT_BLUE_SIZE) << "/"
+              << bits(GL_DEPTH,GL_FRAMEBUFFER_ATTACHMENT_DEPTH_SIZE) << '\n';
+    target.resize(w,h);
+    inspect(target,w,h);
+    clearTarget(w,h);
+    scene.render(rear, projection, camera.position);
+    const auto full = read("full-rear", w,h,true);
+    float maxDepth = 0;
+    for (size_t i = 0; i < count; ++i)
+        maxDepth = std::max(maxDepth, std::abs(depth[i]-referenceDepth[i]));
+    std::cout << "Max depth difference " << maxDepth << '\n';
+    require(maxDepth <= 1.f/16777215.f, "Depth difference exceeds one D24 step");
+    compare(back, full, w, h);
+    target.resize(640,240);
     camera.position = {5.8f,1.6f,0};
     camera.yaw = -138;
     camera.pitch = -6;
     capture("alternate", camera.view());
+    camera.reset();
+    auto panorama = [&](const char* name) {
+        renderRear(scene, camera, target);
+        return read(name, target.width(), target.height(), true);
+    };
+    const auto ids = inspect(target,640,240);
+    target.resize(640,240);
+    require(target.texture() == ids.color, "Redundant allocation");
+    const auto native = panorama("native");
+    // Reproject with the actual panoramic viewport and lens.
+    const int windowW = w, windowH = h;
+    w = target.width();
+    h = target.height();
+    projection = rearProjection(target);
+    probe(native, rear, {2.4f,1,6.3f}, "Native blue left", 5.19f,
+          [](int r,int g,int b) { return b > g && b > 2*r; });
+    probe(native, rear, {-2.7f,0.85f,6.2f}, "Native red right", 5.4f,
+          [](int r,int g,int b) { return r > 2*g && r > 2*b; });
+    probe(native, rear, {0.5f,0,7}, "Native floor", 7, floor);
+    auto different = [&](const char* name) {
+        auto image = panorama(name);
+        size_t differences = 0;
+        for (size_t i = 0; i < image.size(); i += 3)
+            differences += std::abs(image[i]-native[i]) > 15 ||
+                           std::abs(image[i+1]-native[i+1]) > 15 ||
+                           std::abs(image[i+2]-native[i+2]) > 15;
+        std::cout << name << " changed (>15) " << differences << '\n';
+        require(differences > image.size()/30, "Stale rear view");
+        camera.reset();
+    };
+    camera.position.x += 1;
+    different("moved");
+    camera.yaw += 15;
+    different("rotated");
+    camera.pitch += 10;
+    different("pitch");
+    camera.zoom(10);
+    compare(native, panorama("zoom"), 0);
+    camera.reset();
+    compare(native, panorama("reset"), 0);
+    beginWindow(windowW,windowH);
+    previewRear(target,windowW,windowH);
+    const auto preview = read("preview",windowW,windowH,false,true);
+    if (windowW == 1280 && windowH == 720) {
+        require(preview[0] == 26 && preview.back() == 26, "Missing preview bars");
+        // Compare each doubled texel block with its source, allowing linear filtering.
+        double sum = 0;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+                for (int c = 0; c < 3; ++c)
+                    sum += std::abs(preview[((120+2*y)*windowW+2*x)*3+c]-native[(y*w+x)*3+c]);
+        std::cout << "Preview mean sampling difference " << sum/native.size() << '\n';
+        require(sum/native.size() < 5, "Incorrect blit");
+    }
+    auto reject = [&](int width, int height) {
+        try {
+            target.resize(width,height);
+            require(false, "Invalid dimensions accepted");
+        } catch (const std::invalid_argument&) {
+            require(target.texture() == ids.color, "Lost valid target");
+            inspect(target,w,h);
+        }
+    };
+    reject(0,h);
+    reject(w,0);
+    reject(-1,h);
+    reject(w,-1);
+    reject(state(GL_MAX_TEXTURE_SIZE)+1,h);
+    reject(w,state(GL_MAX_RENDERBUFFER_SIZE)+1);
+    compare(native, panorama("retained"), 0);
+    for (int i = 0; i < 3; ++i) {
+        Handles last{};
+        {
+            Framebuffer scratch(320,120);
+            for (auto size : {glm::ivec2(320,120), {1280,720}, {513,197}, {640,240}}) {
+                scratch.resize(size.x,size.y);
+                if (last.framebuffer) last.checkDeleted();
+                last = inspect(scratch,size.x,size.y);
+                renderRear(scene,camera,scratch);
+                read("resize",size.x,size.y,true);
+            }
+        }
+        last.checkDeleted();
+        require(glGetError() == GL_NO_ERROR, "Lifecycle error");
+    }
+    beginWindow(windowW,windowH);
+    previewRear(target,windowW,windowH);
+    checkTarget(windowW,windowH,false);
+    std::cout << "Framebuffer checks passed\n";
 }
 } // namespace smoke

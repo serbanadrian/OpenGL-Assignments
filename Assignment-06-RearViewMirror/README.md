@@ -5,9 +5,10 @@ the main window. The instructor's requirement is:
 
 > Using framebuffers, create a mirror that displays the back of the scene, similar to a car's rear view mirror. The mirror should be placed at the top of the main window. (1p)
 
-**Phase 1** renders a warehouse with a movable camera. The rear view is
-available to deterministic tests. Framebuffer objects, mirror rendering and
-the overlay are reserved for later phases. The 1280 x 720 window retains the
+**Phase 2** implements off-screen rear rendering and diagnostic preview.
+Phase 0 and Phase 1 passed user acceptance (10/10 and 22/22, 32/32 total).
+Phase 2 automated validation passed. All 24 manual checks remain pending.
+Normal launch still shows only the forward warehouse. The 1280 x 720 window retains the
 title `OpenGL - Assignment 06 - Rear View Mirror`.
 
 ## Controls and orientation
@@ -133,6 +134,39 @@ cmake --build --preset release
 ./build/release/rear_view_mirror.exe
 ~~~
 
+### Off-screen rendering and diagnostic preview
+
+Run either command from this assignment directory.
+
+~~~sh
+./build/debug/rear_view_mirror.exe --preview-rear
+./build/release/rear_view_mirror.exe --preview-rear
+~~~
+
+Each drawable frame renders the same scene twice in normal mode. First,
+the non-mutating rear view uses the current pose and a fixed 35 degree
+vertical FOV, attachment aspect ratio (normally 8:3) and 0.1 to 80 clipping
+range. Second, the window uses the forward view and wheel-controlled FOV.
+Preview replaces the forward draw with a linear color blit from the actual
+rear attachment, centered with bars as needed. Movement, mouse look, reset
+and Escape work through the same callbacks. Zoom affects only the forward
+lens. There is no horizontal flip or mirror overlay yet.
+
+Framebuffer owns one FBO, a linear clamp-to-edge RGB8 2D texture without
+mipmaps and a DEPTH_COMPONENT24 renderbuffer. Both read and draw select
+COLOR_ATTACHMENT0. The noncopyable owner exposes the color texture for
+later use. Allocation between passes checks both size limits, skips unchanged
+sizes and swaps in a complete replacement only after validation. Invalid
+sizes throw before allocation. New allocations leave unit zero, renderbuffer
+and framebuffer unbound. Destruction precedes context shutdown.
+
+Passes.hpp sets the target, viewport, depth test (LESS), depth and color
+writes, clear values and texture unit zero. Only scene textures are sampled.
+The window pass restores both bindings to zero and selects the back buffer.
+Preview restores the read binding after the blit. Window resizing never
+resizes the interactive 640 x 240 target. Iconified or empty windows wait
+without drawing and restart movement timing on restoration.
+
 ### Deterministic rendering tests
 
 Run from the assignment folder in either shell after building:
@@ -150,7 +184,31 @@ depth coverage and RGB range. Projected 9 x 9 patches on the crates, lamp
 and floor require at least 50 matching color and depth samples each.
 More than 10% of front/rear pixels must differ by over 15 in an RGB channel.
 These checks target the startup view and do not establish exact material accuracy.
-Exit 0 indicates success. Captures overwrite build/phase1/{forward,rear,alternate}.ppm.
+Exit 0 indicates success. PPM readbacks overwrite matching names in build/phase2/.
+The local phase1-*.ppm references were preserved before implementation.
+They are optional development files and are absent on fresh clones.
+
+Debug and Release passed on AMD Radeon Graphics with OpenGL 3.3 Core.
+Both matched the Phase 1 forward, alternate and rear PPM files byte for byte
+in a separate hash comparison. Both missing-resource tests passed.
+
+The matching 1280 x 720 rear comparison uses the same 45 degree projection
+and RGB8 precision with 24 depth bits. Across 921600 pixels, 1082 differed
+(0.117405%), maximum channel delta 71, mean absolute delta 0.0136241.
+Depth differed by at most one D24 step. Differences above one RGB level
+were confined to row 329 from the top, where a slat underside meets the
+shutter. The test allows one level for rounding elsewhere. At the projected
+seam only, it allows up to 80 levels for the lit face versus underside.
+Overall limits are 1% changed pixels and mean below 0.05 levels. Other
+drivers may rasterize edges differently and need separate investigation.
+
+The native panorama covered all 153600 pixels with geometry. Blue and red
+probes matched 81/81 each and floor 72/81. Translation, yaw and pitch each
+changed over 90000 pixels by more than 15 levels. Zoom and reset reproduced
+the initial panorama exactly. The preview readback checks bars and alignment
+at 1280 x 720. Three lifecycle cycles verify deleted handles and render at
+320 x 120, 1280 x 720, 513 x 197 and 640 x 240. Zero, negative and over-limit
+requests preserve the original image. GPU exhaustion was not forced.
 
 Test missing resources in isolated directories under build/phase1:
 
@@ -181,8 +239,8 @@ contains the generated PNGs. tools/ and tests/ contain the generator and
 failure tests. CMake presets and .vscode/ define independent local builds.
 
 - Phase 0: Project Initialization.
-- Phase 1: 3D Scene and Camera (current).
-- Phase 2: Framebuffer Implementation.
+- Phase 1: 3D Scene and Camera.
+- Phase 2: Framebuffer Implementation (current).
 - Phase 3: Rear View Rendering.
 - Phase 4: Mirror Refinement and Validation.
 - Phase 5: Final Submission.
