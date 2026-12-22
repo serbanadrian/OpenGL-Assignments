@@ -14,6 +14,6 @@ metal frame. Press 1, 2 or 3 to change modes and M to compare the material mask.
 
 ## [Assignment 06 - Rear View Mirror](Assignment-06-RearViewMirror/README.md)
 
-Phase 0 provides an independent OpenGL 3.3 Core window and smoke test.
+Phase 1 adds a warehouse scene, an FPS camera and forward/rear view tests.
 The planned mirror will display the rear view at the top of the window.
 Open the assignment folder directly for its VS Code build and debug tasks.
