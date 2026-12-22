@@ -2,6 +2,8 @@
 struct Material {
     sampler2D diffuse;
     sampler2D specular;
+    sampler2D emission;
+    float emissionIntensity;
     float shininess;
 };
 
@@ -14,6 +16,7 @@ struct Light {
 
 uniform Material material;
 uniform Light light;
+uniform bool emissionEnabled;
 uniform vec3 cameraPosition;
 
 in vec3 worldPosition;
@@ -35,5 +38,9 @@ void main()
     vec3 ambient = light.ambient * base;
     vec3 diffuse = light.diffuse * lambert * base;
     vec3 specular = light.specular * highlight * mask;
-    color = vec4(ambient + diffuse + specular, 1.0);
+    vec3 emission = vec3(0.0);
+    if (emissionEnabled) {
+        emission = texture(material.emission, texCoord).rgb * material.emissionIntensity;
+    }
+    color = vec4(ambient + diffuse + specular + emission, 1.0);
 }
