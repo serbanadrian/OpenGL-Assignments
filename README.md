@@ -11,3 +11,9 @@ on a textured container. The green letters scroll and fade behind a fixed
 metal frame. Press 1, 2 or 3 to change modes and M to compare the material mask.
 
 [Demonstration](Assignment-04-EmissionMaps/docs/videos/assignment-04-demonstration.mp4) · [Validation](Assignment-04-EmissionMaps/docs/VALIDATION.md) · [Third-party notices](Assignment-04-EmissionMaps/docs/THIRD_PARTY_NOTICES.md)
+
+## [Assignment 06 - Rear View Mirror](Assignment-06-RearViewMirror/README.md)
+
+Phase 0 provides an independent OpenGL 3.3 Core window and smoke test.
+The planned mirror will display the rear view at the top of the window.
+Open the assignment folder directly for its VS Code build and debug tasks.
