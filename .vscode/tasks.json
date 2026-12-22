@@ -1,0 +1,69 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Assignment 04 - Configure Debug",
+      "type": "process",
+      "command": "cmake",
+      "args": [
+        "--preset",
+        "debug"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}/Assignment-04-EmissionMaps"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Assignment 04 - Build Debug",
+      "type": "process",
+      "command": "cmake",
+      "args": [
+        "--build",
+        "--preset",
+        "debug"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}/Assignment-04-EmissionMaps"
+      },
+      "dependsOn": "Assignment 04 - Configure Debug",
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": "$gcc"
+    },
+    {
+      "label": "Assignment 04 - Configure Release",
+      "type": "process",
+      "command": "cmake",
+      "args": [
+        "--preset",
+        "release"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}/Assignment-04-EmissionMaps"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Assignment 04 - Build Release",
+      "type": "process",
+      "command": "cmake",
+      "args": [
+        "--build",
+        "--preset",
+        "release"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}/Assignment-04-EmissionMaps"
+      },
+      "dependsOn": "Assignment 04 - Configure Release",
+      "group": {
+        "kind": "build",
+        "isDefault": false
+      },
+      "problemMatcher": "$gcc"
+    }
+  ]
+}
