@@ -4,6 +4,7 @@
 
 #include "Camera.hpp"
 #include "Scene.hpp"
+#include "Passes.hpp"
 #include "SmokeTest.hpp"
 
 #include <cstdlib>
@@ -18,7 +19,7 @@ Camera& cameraFor(GLFWwindow* window)
     return *static_cast<Camera*>(glfwGetWindowUserPointer(window));
 }
 
-void interactive(GLFWwindow* window, const Scene& scene)
+void interactive(GLFWwindow* window, const Scene& scene, const Framebuffer& target, bool preview)
 {
     Camera camera;
     glfwSetWindowUserPointer(window, &camera);
@@ -54,11 +55,15 @@ void interactive(GLFWwindow* window, const Scene& scene)
         camera.move(float(down(GLFW_KEY_W) - down(GLFW_KEY_S)),
                     float(down(GLFW_KEY_D) - down(GLFW_KEY_A)), float(now - previous));
         previous = now;
-        const auto projection = glm::perspective(glm::radians(camera.fov),
-                                                 float(width)/height, 0.1f, 80.f);
-        glViewport(0, 0, width, height);
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-        scene.render(camera.view(), projection, camera.position);
+        renderRear(scene, camera, target);
+        beginWindow(width, height);
+        if (preview) {
+            previewRear(target, width, height);
+        } else {
+            const auto projection = glm::perspective(glm::radians(camera.fov),
+                                                     float(width)/height, 0.1f, 80.f);
+            scene.render(camera.view(), projection, camera.position);
+        }
         glfwSwapBuffers(window);
     }
     glfwSetKeyCallback(window, nullptr);
@@ -68,7 +73,7 @@ void interactive(GLFWwindow* window, const Scene& scene)
     glfwSetWindowUserPointer(window, nullptr);
 }
 
-int run(GLFWwindow* window, bool smokeTest)
+int run(GLFWwindow* window, bool smokeTest, bool preview)
 {
     glfwMakeContextCurrent(window);
     if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(glfwGetProcAddress))) {
@@ -103,7 +108,8 @@ int run(GLFWwindow* window, bool smokeTest)
             smoke::validate(scene, width, height);
             glfwSwapBuffers(window);
         } else {
-            interactive(window, scene);
+            Framebuffer target(640, 240);
+            interactive(window, scene, target, preview);
         }
     } catch (const std::exception& e) {
         std::cerr << e.what() << "\nWorking directory: " << std::filesystem::current_path()
@@ -121,8 +127,9 @@ int run(GLFWwindow* window, bool smokeTest)
 int main(int argc, char** argv)
 {
     const bool smokeTest = argc == 2 && std::string_view(argv[1]) == "--smoke-test";
-    if (argc > 1 && !smokeTest) {
-        std::cerr << "Usage: rear_view_mirror [--smoke-test]\n";
+    const bool preview = argc == 2 && std::string_view(argv[1]) == "--preview-rear";
+    if (argc > 1 && !smokeTest && !preview) {
+        std::cerr << "Usage: rear_view_mirror [--smoke-test | --preview-rear]\n";
         return EXIT_FAILURE;
     }
 
@@ -144,7 +151,7 @@ int main(int argc, char** argv)
         return EXIT_FAILURE;
     }
 
-    const int result = run(window, smokeTest);
+    const int result = run(window, smokeTest, preview);
     glfwDestroyWindow(window);
     glfwTerminate();
     return result;
