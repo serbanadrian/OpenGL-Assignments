@@ -1,8 +1,36 @@
 # OpenGL Emission Maps
 
-Master's graphics assignment for exercises 4.1 (static emission) and 4.2
-(scrolling and fading). Phase 1 provides only the OpenGL context and clear loop.
-Lighting, shaders, textures and animation are pending. The shader target is GLSL 330 Core.
+Phase 2 implements the [LearnOpenGL Lighting Maps](https://learnopengl.com/Lighting/Lighting-maps)
+baseline. The container and white lamp are stationary. Static emission (4.1)
+and scrolling and fading (4.2) are pending.
+
+## Scene and lighting
+
+src/Cube.cpp generates six faces with two triangles each. Both draws reuse
+the same VAO and VBO. Texture coordinates start at the lower left, so stb_image
+flips the PNG rows during decoding. Both maps use repeat wrapping and trilinear
+minification. The default light is at (1.2, 1, 1.6) and shininess is 32.
+
+- shaders/lighting.vert transforms positions into world space and normals with
+  the inverse transpose of the model's linear part. It passes UVs through.
+- shaders/lighting.frag computes Phong lighting in world space. With diffuse
+  color D (unit 0), specular mask S (unit 1), unit normal N, directions L to
+  the light and V to the viewer, and R = reflect(-L, N), the result is
+  `ambient * D + diffuse * D * max(dot(N,L),0) + specular * S * pow(max(dot(V,R),0),shininess)`.
+  The last term is zero when the face points away from the light.
+- shaders/light.vert and shaders/light.frag draw the small solid lamp.
+  All shaders use GLSL 330 Core. src/Shader.cpp loads, compiles and links them.
+
+## Texture credits
+
+Original images copyright Joey de Vries, [LearnOpenGL](https://learnopengl.com/Lighting/Lighting-maps).
+The [author's image terms](https://learnopengl.com/About) specify
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The repository's
+[code sample license](https://github.com/JoeyDeVries/LearnOpenGL/blob/a545a703f95893258d16dbe32f5ccbb6400fd213/LICENSE.md)
+covers code separately. The following PNGs are stored unchanged in assets/textures/.
+
+- [container2.png](https://github.com/JoeyDeVries/LearnOpenGL/blob/a545a703f95893258d16dbe32f5ccbb6400fd213/resources/textures/container2.png) (512 x 512 diffuse)
+- [container2_specular.png](https://github.com/JoeyDeVries/LearnOpenGL/blob/a545a703f95893258d16dbe32f5ccbb6400fd213/resources/textures/container2_specular.png) (500 x 500 specular)
 
 ## Prerequisites
 
@@ -28,12 +56,28 @@ cmake --build --preset release
 .\build\debug\emission_maps.exe
 ~~~
 
-The one-frame test prints OpenGL version, renderer, vendor and GLSL version,
-checks for a 3.3+ core context and GL errors, then exits (0 on success).
-The driver may report a higher GLSL version. For manual verification, expect a
-1280 x 720 window titled OpenGL Emission Maps. Resize it and check that dark
-gray fills the framebuffer. Press Escape to close. Omit --smoke-test on the
-Release executable to run it interactively too.
+Run from the assignment folder so shaders/ and assets/ resolve correctly.
+Both VS Code launch configurations already use this working directory.
+Omit --smoke-test to run either executable interactively.
+
+The one-frame test checks the core context, compiles and links both programs,
+decodes both textures, draws the shared mesh with depth testing and checks GL
+errors through scene cleanup. Each draw must pass samples. At least 1% of the
+back buffer must differ from the corner background. Exit 0 means these checks
+passed. The test cannot judge texture placement or highlight quality.
+
+## Controls and visual acceptance
+
+1. At launch, check for a wood container with a metal frame near the center,
+   a smaller white lamp above and to the right, and a dark gray background.
+   The front should be brighter than the left face.
+2. Use W/S to move forward/back and A/D to strafe. Move the captured mouse
+   to look around. Check that the faces occlude correctly, the boards remain
+   aligned and the light and container stay fixed in world space.
+3. Move around the lit face. Highlights should shift across the metal trim
+   with the viewpoint while the wood remains comparatively matte.
+4. Scroll to adjust the field of view (15-75 degrees). Resize, minimize and
+   restore the window. Check that proportions remain correct. Escape exits.
 
 ## Debugging
 
@@ -54,10 +98,4 @@ No prebuilt MSVC libraries or global dependency installs are used.
   3.3 Core bindings from bundled XML. Use the build presets so Python reads UTF-8.
 - [GLM 1.0.1](https://github.com/g-truc/glm/tree/1.0.1) supplies header-only math.
 - [stb_image 2.34](https://github.com/nothings/stb/tree/21866938dc8288aec83f31bb02e655a0d3847cd7)
-  is compiled once in src/stb_image.cpp for future texture loading.
-
-src/main.cpp contains the smoke test. include/, shaders/, assets/ and docs/
-reserve space for headers, GLSL, resources and assignment notes. .vscode/
-holds tasks and launch settings. CMakeLists.txt defines targets and pins,
-CMakePresets.json defines builds, and .gitignore excludes build/ and local presets.
-
+  is compiled once in src/stb_image.cpp for texture loading.

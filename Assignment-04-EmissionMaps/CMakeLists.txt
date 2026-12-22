@@ -39,7 +39,7 @@ fetch_source(stb nothings/stb 21866938dc8288aec83f31bb02e655a0d3847cd7 29989D265
 add_library(stb_image STATIC src/stb_image.cpp)
 target_include_directories(stb_image PUBLIC "${stb_SOURCE_DIR}")
 
-add_executable(emission_maps src/main.cpp)
+add_executable(emission_maps src/main.cpp src/Cube.cpp src/Shader.cpp)
 set_target_properties(emission_maps stb_image PROPERTIES
     CXX_STANDARD 17 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
 target_include_directories(emission_maps PRIVATE include)
