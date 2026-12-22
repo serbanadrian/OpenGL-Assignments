@@ -8,6 +8,15 @@ struct Animation {
     static constexpr double period = 4.0;
     static constexpr float scrollSpeed = 0.25f;
     Mode mode = Mode::Animated;
+    bool maskEnabled = true;
+
+    bool toggleMask()
+    {
+        if (mode == Mode::Baseline) return false;
+        maskEnabled = !maskEnabled;
+        return true;
+    }
+
     bool paused = false;
     double seconds = 0.0;
     double lastUpdate = 0.0;

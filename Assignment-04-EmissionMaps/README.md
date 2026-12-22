@@ -1,15 +1,37 @@
 # OpenGL Emission Maps
 
 Exercises 4.1 and 4.2 extend the [Lighting Maps](https://learnopengl.com/Lighting/Lighting-maps)
-scene. The title shows the mode and animation state.
+scene. The title shows the mode, animation state and mask state in emission modes.
 
 | Key | Action |
 | --- | --- |
 | 1 | Phong baseline |
 | 2 | Static emission at intensity 0.8 |
 | 3 | Animated emission (startup mode) |
+| M | Toggle the shared wood mask in Modes 2 and 3 (on by default) |
 | Space | Pause or resume in Mode 3 |
 | R | Reset to full emission at time zero in Mode 3, preserving pause state |
+
+## Emission material masking
+
+The instructor reference shows letters on the wood while the metal frame
+retains ordinary lighting. The algorithm is our implementation choice.
+Mode 1 ignores M. In Modes 2 and 3 a press toggles the mask without changing
+the camera, clock or pause state. Mask OFF reproduces the earlier exercises.
+
+The diffuse image has a roughly 42/512-wide rim. On the aligned 500px specular
+map the outer 41 texels on each side have red values of at least 12/255
+(mean 98.06/255). Simple inversion would retain about 62% emission on average
+there. The 416 x 416 wood interior is uniformly zero. The intervening one-texel
+ring has intermediate values. No distinct interior metal fasteners could be
+identified in this asset. The check covers all details within the frame.
+
+Use the original UVs and the base specular level (unit 1) with linear filtering
+so mip averaging cannot broaden the boundary. Phong sampling is unchanged.
+For reflectivity s, coverage is 1 - smoothstep(0, 12/255, s) when enabled
+and 1 otherwise. No extra texture is needed. The cutoff is asset-specific.
+Some emission is attenuated along the first wood texels. Thin boundaries may
+alias at extreme distances. Reassess the cutoff for any replacement texture.
 
 ## Animated emission
 
@@ -19,13 +41,13 @@ fragment shader uses the following equivalent expressions:
 ```text
 emissionUV = (u, v + 0.25 * t)
 fade = 0.5 + 0.5 * cos(2 * pi * t / 4)
-emission = texture(material.emission, emissionUV).rgb * 0.8 * fade
+maskedEmission = texture(material.emission, emissionUV).rgb * 0.8 * fade * coverage
 ```
 
 Increasing sampled V moves letters downward on the front face because surface
 V increases upward. GL_REPEAT wraps the offset without cutting interpolated
 UVs at a seam. The source image and its border scroll together. Diffuse and
-specular UVs, the lamp and external light remain unchanged.
+specular UVs, mask UVs, the lamp and external light remain unchanged.
 
 No separate instructor handout was present. LearnOpenGL explains self-emission
 without prescribing animation timing. The Phase 4 defaults synchronize one
@@ -41,14 +63,14 @@ and preserves pause state. Camera movement uses its own frame delta.
 ## Static emission
 
 The fragment shader adds emission after lighting:
-`finalColor = ambient + diffuse + specular + emission`.
+`finalColor = ambient + diffuse + specular + maskedEmission`.
 Mode 1 uses zero emission. Mode 2 samples material.emission on unit 2 with
-the same UVs as the other textures and scales RGB by material.emissionIntensity.
+the same UVs as the other textures and scales RGB by material.emissionIntensity and coverage.
 Change emissionIntensity in src/main.cpp (default 0.8) and rebuild to adjust
 brightness. This leaves the underlying wood visible between the letters.
 
 The [reference shader](https://github.com/JoeyDeVries/LearnOpenGL/blob/a545a703f95893258d16dbe32f5ccbb6400fd213/src/2.lighting/4.4.lighting_maps_exercise4/4.4.lighting_maps.fs)
-adds RGB directly without a specular mask. The map's own black border limits
+describes the unmasked result. The map's own black border limits
 the pattern. Black contributes zero, though JPEG compression and filtering can
 leave small residuals. External light and surface color never scale emission.
 This is surface color only, with no light cast on neighbors, bloom or HDR.
@@ -145,7 +167,19 @@ against no shift, reverse motion and horizontal drift of +/-0.03 UV. Expected
 mean green error must be below 75% of the best alternative. Simulated clock
 tests cover pauses, resets, inactive modes, frame rates and large elapsed times.
 
-Each run writes PPM captures under build/phase4. Set EMISSION_PREVIEW=1 in
+Phase 4.1 compares unmasked animation with build/phase4/animated-0.ppm through
+animated-4.ppm when available. It repeats the baseline, static, animated,
+scroll-only and unlit checks with masking. Depth unprojection locates each
+cube pixel on a face independently of the shader mask. Distance from the
+nearest face edge in diffuse texels defines metal (<40), metal boundary
+[40,42), wood boundary [42,44) and wood interior (>=44). The test requires
+exact interior RGB matches to baseline on metal and unmasked output on wood.
+It reports edge losses separately, allows at most two levels on the metal
+edge and checks additive bounds everywhere. Lit and suppressed counts use
+a change greater than eight levels. State checks exercise M and mode changes.
+
+Each run writes PPM captures under build/phase4_1. Names starting with
+masked- use the new mask. The optional preview is masked. Set EMISSION_PREVIEW=1 in
 the process environment to also write 48 frames at 12 fps for a four-second
 preview. PNG encoding is separate. These are development checks only.
 To check that a missing JPEG produces the expected error and exit 1, run:
@@ -155,7 +189,35 @@ cmake -DPRESET=debug -P tests/MissingEmission.cmake
 cmake -DPRESET=release -P tests/MissingEmission.cmake
 ~~~
 
-Each test creates an isolated folder under build/phase3 with shaders and PNGs only.
+Each test creates an isolated folder under build/phase4_1 with shaders and PNGs only.
+
+## Phase 4.1 manual acceptance checklist
+
+- [ ] 1. Launch in Mode 3 with Mask ON.
+- [ ] 2. Check green letters on the wooden panels.
+- [ ] 3. Inspect the metal frame for green spill.
+- [ ] 4. Zoom in on metal details and any visible fasteners. Check for spill.
+- [ ] 5. Check wood coverage for holes by comparing with M at a paused timestamp.
+- [ ] 6. Observe the stationary material edge while letters scroll behind it.
+- [ ] 7. Check the original four-second cosine fade.
+- [ ] 8. Verify Mode 1 has ordinary lighting only.
+- [ ] 9. Verify Mode 2 has static masked emission.
+- [ ] 10. Verify Mode 3 has animated masked emission.
+- [ ] 11. Press M in Mode 2 to disable masking.
+- [ ] 12. Press M again to enable masking in Mode 2.
+- [ ] 13. Pause near one second in Mode 3 and disable masking with M.
+- [ ] 14. Press M again and verify both rails lose the letters.
+- [ ] 15. Check that the letter positions and fade phase stay unchanged.
+- [ ] 16. Confirm the animation remains paused.
+- [ ] 17. Toggle OFF, switch through 1, 2 and 3 and verify OFF persists.
+- [ ] 18. Press M in Mode 1 and verify the saved state is unchanged.
+- [ ] 19. Test Space and R while running and paused.
+- [ ] 20. Check the title in each mode and pause state.
+- [ ] 21. Hold M and confirm one change and one log per press.
+- [ ] 22. Check WASD and mouse rotation while paused and running.
+- [ ] 23. Test scroll zoom and window resizing.
+- [ ] 24. Verify constant lamp and background while toggling M.
+- [ ] 25. Press Escape to close.
 
 ## Controls and visual acceptance
 

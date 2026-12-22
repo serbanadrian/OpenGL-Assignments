@@ -11,7 +11,8 @@ root has no shared build step.
 with Phong lighting, diffuse and specular maps, a visible lamp and a movable
 camera. Exercises 4.1 and 4.2 are implemented. Press 1 for the baseline, 2 for
 static emission or 3 for animated emission (default). Space pauses or resumes
-the animation and R resets it in Mode 3.
+the animation and R resets it in Mode 3. Emission is restricted to wood by
+default. Press M in Mode 2 or 3 to compare with unmasked emission.
 
 ## Build and run
 

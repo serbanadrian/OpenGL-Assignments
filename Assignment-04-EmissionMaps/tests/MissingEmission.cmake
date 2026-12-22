@@ -4,7 +4,7 @@ if(NOT PRESET MATCHES "^(debug|release)$")
 endif()
 get_filename_component(root "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 string(RANDOM suffix)
-set(work "${root}/build/phase3/missing-${suffix}")
+set(work "${root}/build/phase4_1/missing-${suffix}")
 file(MAKE_DIRECTORY "${work}/assets/textures")
 file(COPY "${root}/shaders" DESTINATION "${work}")
 file(COPY "${root}/assets/textures/container2.png"
