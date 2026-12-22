@@ -7,9 +7,9 @@ root has no shared build step.
 
 ## Assignment 04 - Lighting Maps and Emission Maps
 
-[Assignment 04](Assignment-04-EmissionMaps/README.md) currently opens an OpenGL
-3.3 Core window and checks the first frame. Lighting Maps will form the basis
-for static emission (4.1) and scrolling and fading emission (4.2).
+[Assignment 04](Assignment-04-EmissionMaps/README.md) renders a textured container
+with Phong lighting, diffuse and specular maps, a visible lamp and a movable
+camera. Static emission (4.1) and animated emission (4.2) are pending.
 
 ## Build and run
 
