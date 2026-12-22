@@ -20,6 +20,7 @@ uniform int mode;
 uniform float animationPhase; // One turn per cycle
 uniform float scrollCycles;
 uniform bool fadeEnabled;
+uniform bool emissionMaskEnabled;
 uniform vec3 cameraPosition;
 
 in vec3 worldPosition;
@@ -38,7 +39,13 @@ vec3 emissionColor()
             intensity *= 0.5 + 0.5 * cos(6.28318530718 * animationPhase);
         }
     }
-    return texture(material.emission, uv).rgb * intensity;
+    float coverage = 1.0;
+    if (emissionMaskEnabled) {
+        // Level zero keeps the thin material boundary independent of Phong mip levels.
+        float reflectivity = textureLod(material.specular, texCoord, 0.0).r;
+        coverage = 1.0 - smoothstep(0.0, 12.0 / 255.0, reflectivity);
+    }
+    return texture(material.emission, uv).rgb * intensity * coverage;
 }
 
 void main()

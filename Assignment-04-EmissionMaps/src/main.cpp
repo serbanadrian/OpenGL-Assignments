@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <stdexcept>
 #include <iostream>
+#include <string>
 #include <string_view>
 
 namespace {
@@ -48,12 +49,14 @@ struct Controls {
     Animation animation;
 };
 
-const char* title(const Animation& animation)
+std::string title(const Animation& animation)
 {
     if (animation.mode == Mode::Baseline) return "OpenGL Emission Maps - 1 Lighting Maps Baseline";
-    if (animation.mode == Mode::StaticEmission) return "OpenGL Emission Maps - 2 Static Emission Map";
-    return animation.paused ? "OpenGL Emission Maps - 3 Animated Emission Map (Paused)"
-                            : "OpenGL Emission Maps - 3 Animated Emission Map (Running)";
+    const std::string mask = animation.maskEnabled ? "Mask ON)" : "Mask OFF)";
+    if (animation.mode == Mode::StaticEmission)
+        return "OpenGL Emission Maps - 2 Static Emission Map (" + mask;
+    return std::string("OpenGL Emission Maps - 3 Animated Emission Map (") +
+           (animation.paused ? "Paused, " : "Running, ") + mask;
 }
 
 void handleKey(GLFWwindow* window, int key, int, int action, int)
@@ -65,6 +68,8 @@ void handleKey(GLFWwindow* window, int key, int, int action, int)
         const auto next = static_cast<Mode>(key - GLFW_KEY_0);
         if (next == animation.mode) return;
         animation.mode = next;
+    } else if (key == GLFW_KEY_M) {
+        if (!animation.toggleMask()) return;
     } else if (key == GLFW_KEY_SPACE) {
         if (!animation.toggle()) return;
     } else if (key == GLFW_KEY_R) {
@@ -73,7 +78,7 @@ void handleKey(GLFWwindow* window, int key, int, int action, int)
     } else {
         return;
     }
-    glfwSetWindowTitle(window, title(animation));
+    glfwSetWindowTitle(window, title(animation).c_str());
     std::cout << title(animation) << std::endl;
 }
 
@@ -144,12 +149,13 @@ void render(GLFWwindow* window, bool smokeTest)
                                                  float(width) / height, 0.1f, 100.0f);
         glViewport(0, 0, width, height);
         auto drawScene = [&](Mode mode, float intensity, glm::vec3 light,
-                             double seconds, float speed, bool fade) {
+                             double seconds, float speed, bool fade, bool masked) {
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
             lighting.use();
             lighting.set("mode", static_cast<int>(mode));
             lighting.set("animationPhase", float(seconds / Animation::period));
             lighting.set("scrollCycles", float(speed * Animation::period));
+            lighting.set("emissionMaskEnabled", int(masked));
             lighting.set("fadeEnabled", int(fade));
             lighting.set("material.emissionIntensity", intensity);
             lighting.set("light.ambient", light * 0.2f);
@@ -168,8 +174,8 @@ void render(GLFWwindow* window, bool smokeTest)
 
         if (smokeTest) {
             auto capture = [&](Mode mode, float intensity, glm::vec3 light, double seconds = 0,
-                               float speed = Animation::scrollSpeed, bool fade = true) {
-                drawScene(mode, intensity, light, seconds, speed, fade);
+                               float speed = Animation::scrollSpeed, bool fade = true, bool masked = false) {
+                drawScene(mode, intensity, light, seconds, speed, fade, masked);
                 auto frame = smoke::read(width, height);
                 checkGL("Drawing and readback");
                 return frame;
@@ -177,7 +183,7 @@ void render(GLFWwindow* window, bool smokeTest)
             smoke::validate(capture, width, height, emissionIntensity, projection * view);
         } else {
             drawScene(animation.mode, emissionIntensity, lightColor, animation.seconds,
-                      Animation::scrollSpeed, true);
+                      Animation::scrollSpeed, true, animation.maskEnabled);
         }
         glfwSwapBuffers(window);
         glfwPollEvents();
@@ -239,7 +245,7 @@ int main(int argc, char** argv)
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-    GLFWwindow* window = glfwCreateWindow(1280, 720, title(Animation{}), nullptr, nullptr);
+    GLFWwindow* window = glfwCreateWindow(1280, 720, title(Animation{}).c_str(), nullptr, nullptr);
     if (!window) {
         std::cerr << "Could not create an OpenGL 3.3 Core window.\n";
         glfwTerminate();

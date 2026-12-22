@@ -28,8 +28,8 @@ inline Frame read(int width, int height)
 
 inline void save(const Frame& pixels, int width, int height, const char* name)
 {
-    std::filesystem::create_directories("build/phase4");
-    std::ofstream file(std::filesystem::path("build/phase4") / name, std::ios::binary);
+    std::filesystem::create_directories("build/phase4_1");
+    std::ofstream file(std::filesystem::path("build/phase4_1") / name, std::ios::binary);
     file.exceptions(std::ios::failbit | std::ios::badbit);
     file << "P6\n" << width << " " << height << "\n255\n";
     for (int y = height - 1; y >= 0; --y) {
@@ -128,9 +128,10 @@ inline int maxError(const Frame& a, const Frame& b)
     return error;
 }
 
-inline void reference(const Frame& frame, int w, int h, const char* name)
+inline void reference(const Frame& frame, int w, int h, const char* name,
+                      const char* directory = "build/phase3")
 {
-    auto path = std::filesystem::path("build/phase3") / name;
+    auto path = std::filesystem::path(directory) / name;
     if (!std::filesystem::exists(path)) {
         std::cout << "Reference unavailable: " << path << '\n';
         return;
@@ -140,13 +141,13 @@ inline void reference(const Frame& frame, int w, int h, const char* name)
     int width, height, limit;
     require((file >> format >> width >> height >> limit) && format == "P6" &&
             width == w && height == h && limit == 255 && file.get() == '\n',
-            "Invalid or incompatible Phase 3 reference");
+            "Invalid or incompatible saved reference");
     Frame pixels(frame.size());
     for (int y = h - 1; y >= 0; --y)
         file.read(reinterpret_cast<char*>(pixels.data() + y * w * 3), w * 3);
     const int error = maxError(pixels, frame);
     std::cout << name << " reference max error: " << error << '\n';
-    require(file.good() && error == 0, "Phase 3 regression");
+    require(file.good() && error == 0, "Saved frame regression");
 }
 
 // Predict the lit result from the unlit, full-strength pattern. Quantize only
@@ -203,16 +204,111 @@ inline void checkDirection(const Frame& original, const Frame& shifted, int w, i
     require(expected < alternative * 0.75, "Unexpected scroll direction or horizontal drift");
 }
 
+inline void checkMaskState()
+{
+    Animation state;
+    require(state.maskEnabled && state.mode == Mode::Animated, "Mask startup");
+    state.update(1);
+    state.toggle();
+    require(state.toggleMask() && !state.maskEnabled && state.paused && state.seconds == 1,
+            "Mask changed paused animation");
+    state.mode = Mode::Baseline;
+    require(!state.toggleMask() && !state.maskEnabled, "Baseline changed mask");
+    state.mode = Mode::StaticEmission;
+    require(!state.maskEnabled && state.toggleMask() && state.maskEnabled, "Static mask");
+    state.mode = Mode::Animated;
+    require(state.maskEnabled && state.toggleMask(), "Mask lost across mode change");
+    state.reset();
+    require(!state.maskEnabled && state.paused, "Reset changed mask");
+    state.toggle();
+    state.update(2);
+    require(state.toggleMask() && !state.paused && state.seconds == 1, "Running mask toggle");
+    std::cout << "Mask state checks passed\n";
+}
+
+enum class Region { Outside, Metal, MetalEdge, WoodEdge, Wood };
+
+// Unproject pixel centers with the depth from the unlit baseline. The unit
+// cube is axis aligned. The two smaller absolute coordinates lie in the face.
+// All faces have the same symmetric 42-pixel rim in the 512px diffuse map.
+inline std::vector<Region> regions(const Frame& dark, int w, int h, const glm::mat4& vp)
+{
+    std::vector<float> depth(w * h);
+    glReadPixels(0, 0, w, h, GL_DEPTH_COMPONENT, GL_FLOAT, depth.data());
+    const auto inverse = glm::inverse(glm::dmat4(vp));
+    std::vector<Region> result(w * h, Region::Outside);
+    for (int i = 0; i < w * h; ++i) {
+        if (dark[3*i] > 2) continue;
+        auto p = inverse * glm::dvec4(2.0 * (i % w + 0.5) / w - 1,
+                                      2.0 * (i / w + 0.5) / h - 1, 2.0 * depth[i] - 1, 1);
+        auto a = glm::abs(glm::dvec3(p) / p.w);
+        double coords[] = {a.x, a.y, a.z};
+        std::sort(coords, coords + 3);
+        require(std::abs(coords[2] - 0.5) < 0.001, "Unexpected cube depth");
+        double inset = (0.5 - coords[1]) * 512;
+        result[i] = inset < 40 ? Region::Metal : inset < 42 ? Region::MetalEdge :
+                    inset < 44 ? Region::WoodEdge : Region::Wood;
+    }
+    for (auto r : {Region::Metal, Region::MetalEdge, Region::WoodEdge, Region::Wood}) {
+        auto n = std::count(result.begin(), result.end(), r);
+        require(n > 0, "Empty test region");
+        std::cout << "Region " << int(r) << " pixels: " << n << '\n';
+    }
+    return result;
+}
+
+inline void checkMaterial(const std::vector<Region>& region, const Frame& base,
+                          const Frame& original, const Frame& masked, bool visible)
+{
+    int wood = 0, removed = 0, metalError = 0, woodError = 0;
+    int edgeLeak = 0, edgeLoss = 0, maxLeak = 0, maxLoss = 0;
+    for (size_t i = 0; i < region.size(); ++i) {
+        int added = 0, loss = 0;
+        for (size_t j = i*3; j < i*3+3; ++j) {
+            added = std::max(added, std::abs(masked[j] - base[j]));
+            loss = std::max(loss, std::abs(masked[j] - original[j]));
+            require(masked[j] >= base[j] && masked[j] <= original[j], "Mask outside additive bounds");
+        }
+        switch (region[i]) {
+        case Region::Outside: require(!added && !loss, "Mask changed lamp or background"); break;
+        case Region::Metal:
+            metalError = std::max(metalError, added);
+            removed += loss > 8;
+            break;
+        case Region::Wood:
+            woodError = std::max(woodError, loss);
+            wood += added > 8;
+            break;
+        case Region::MetalEdge:
+            maxLeak = std::max(maxLeak, added);
+            edgeLeak += added > 2;
+            break;
+        case Region::WoodEdge:
+            maxLoss = std::max(maxLoss, loss);
+            edgeLoss += loss > 2;
+            break;
+        }
+    }
+    std::cout << "wood lit / metal suppressed: " << wood << "/" << removed
+              << " max wood/metal errors: " << woodError << "/" << metalError
+              << " edge leak(count,max): " << edgeLeak << "," << maxLeak
+              << " edge loss(count,max): " << edgeLoss << "," << maxLoss << '\n';
+    require(!woodError && !metalError && maxLeak <= 2 && (!visible || wood > 1000),
+            "Material separation failed");
+}
+
 template<class Capture>
 void validate(Capture capture, int w, int h, float power, const glm::mat4& viewProjection)
 {
     checkClock();
+    checkMaskState();
     const glm::vec3 on(1.0f), off(0.0f);
     const auto base = capture(Mode::Baseline, power, on);
     const auto fixed = capture(Mode::StaticEmission, power, on);
     reference(base, w, h, "baseline.ppm");
     reference(fixed, w, h, "static.ppm");
     const auto dark = capture(Mode::Baseline, power, off);
+    const auto region = regions(dark, w, h, viewProjection);
     const auto isolated = capture(Mode::StaticEmission, power, off);
     const auto zero = capture(Mode::StaticEmission, 0, on);
     const auto restored = capture(Mode::Baseline, power, on);
@@ -222,7 +318,19 @@ void validate(Capture capture, int w, int h, float power, const glm::mat4& viewP
     save(isolated, w, h, "isolated.ppm");
 
     int worst = 0;
-    Frame quarter;
+    auto masked = [&](Mode mode, glm::vec3 light, int t, bool fade = true) {
+        return capture(mode, power, light, t, Animation::scrollSpeed, fade, true);
+    };
+    require(maxError(masked(Mode::Baseline, on, 0), base) == 0, "Mask changed baseline");
+    const auto material = masked(Mode::StaticEmission, on, 0);
+    const auto materialOnly = masked(Mode::StaticEmission, off, 0);
+    std::cout << "Masked static: ";
+    checkMaterial(region, base, fixed, material, true);
+    checkMaterial(region, dark, isolated, materialOnly, true);
+    checkSum(material, base, dark, materialOnly, 1, worst);
+    save(material, w, h, "masked-static.ppm");
+    save(materialOnly, w, h, "masked-static-unlit.ppm");
+    Frame quarter, firstMasked;
     for (int t = 0; t <= 4; ++t) {
         const double factor = (t == 2) ? 0 : (t % 2 ? 0.5 : 1);
         const auto pattern = capture(Mode::Animated, power, off, t, Animation::scrollSpeed, false);
@@ -230,6 +338,26 @@ void validate(Capture capture, int w, int h, float power, const glm::mat4& viewP
         const auto animated = capture(Mode::Animated, power, on, t);
         const auto unlit = capture(Mode::Animated, power, off, t);
         const auto fade = capture(Mode::Animated, power, on, t, 0);
+        const auto suffix = std::to_string(t) + ".ppm";
+        reference(animated, w, h, ("animated-" + suffix).c_str(), "build/phase4");
+        const auto result = masked(Mode::Animated, on, t);
+        const auto resultOff = masked(Mode::Animated, off, t);
+        const auto moving = masked(Mode::Animated, on, t, false);
+        std::cout << "Masked t=" << t << " lit, unlit, scroll-only:\n";
+        checkMaterial(region, base, animated, result, factor > 0);
+        checkMaterial(region, dark, unlit, resultOff, factor > 0);
+        checkMaterial(region, base, scroll, moving, true);
+        checkSum(result, base, dark, resultOff, 1, worst);
+        if (t == 0) firstMasked = result;
+        if (t == 0 || t == 4) {
+            require(maxError(result, material) <= 2 && maxError(result, firstMasked) <= 2,
+                    "Masked cycle endpoint");
+            std::cout << "Masked cycle max error: " << maxError(result, firstMasked) << '\n';
+        }
+        if (t == 2) require(maxError(result, base) == 0, "Masked fade minimum");
+        save(result, w, h, ("masked-" + suffix).c_str());
+        save(resultOff, w, h, ("masked-unlit-" + suffix).c_str());
+        save(moving, w, h, ("masked-scroll-" + suffix).c_str());
         checkSum(scroll, base, dark, pattern, 1, worst);
         checkSum(unlit, dark, dark, pattern, factor, worst);
         checkSum(fade, base, dark, isolated, factor, worst);
@@ -272,7 +400,7 @@ void validate(Capture capture, int w, int h, float power, const glm::mat4& viewP
     std::cout << "Maximum animated / scroll / fade RGB error: " << worst << '\n';
     if (std::getenv("EMISSION_PREVIEW")) {
         for (int i = 0; i < 48; ++i) {
-            const auto frame = capture(Mode::Animated, power, on, i / 12.0);
+            const auto frame = capture(Mode::Animated, power, on, i / 12.0, Animation::scrollSpeed, true, true);
             save(frame, w, h, ("preview-" + std::to_string(i) + ".ppm").c_str());
         }
     }
