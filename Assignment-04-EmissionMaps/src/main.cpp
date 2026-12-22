@@ -2,6 +2,7 @@
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 
+#include "Animation.hpp"
 #include "Camera.hpp"
 #include "Cube.hpp"
 #include "Shader.hpp"
@@ -35,36 +36,45 @@ void draw(const Cube& cube, const char* label, bool test)
     glEndQuery(GL_SAMPLES_PASSED);
     glGetQueryObjectuiv(query, GL_QUERY_RESULT, &samples);
     glDeleteQueries(1, &query);
-    std::cout << label << " samples passed: " << samples << '\n';
     if (!samples) {
         throw std::runtime_error(std::string(label) + " produced no visible samples");
     }
 }
 
-enum class Mode { Baseline = 1, StaticEmission = 2 };
 constexpr float emissionIntensity = 0.8f;
 
 struct Controls {
     Camera camera;
-    Mode mode = Mode::StaticEmission;
+    Animation animation;
 };
 
-const char* title(Mode mode)
+const char* title(const Animation& animation)
 {
-    return mode == Mode::Baseline ? "OpenGL Emission Maps - 1 Lighting Maps Baseline"
-                                  : "OpenGL Emission Maps - 2 Static Emission Map";
+    if (animation.mode == Mode::Baseline) return "OpenGL Emission Maps - 1 Lighting Maps Baseline";
+    if (animation.mode == Mode::StaticEmission) return "OpenGL Emission Maps - 2 Static Emission Map";
+    return animation.paused ? "OpenGL Emission Maps - 3 Animated Emission Map (Paused)"
+                            : "OpenGL Emission Maps - 3 Animated Emission Map (Running)";
 }
 
-void selectMode(GLFWwindow* window, int key, int, int action, int)
+void handleKey(GLFWwindow* window, int key, int, int action, int)
 {
-    if (action != GLFW_PRESS || (key != GLFW_KEY_1 && key != GLFW_KEY_2)) return;
-    auto& mode = static_cast<Controls*>(glfwGetWindowUserPointer(window))->mode;
-    const Mode next = key == GLFW_KEY_1 ? Mode::Baseline : Mode::StaticEmission;
-    if (next != mode) {
-        mode = next;
-        glfwSetWindowTitle(window, title(mode));
-        std::cout << title(mode) << std::endl;
+    if (action != GLFW_PRESS) return;
+    auto& animation = static_cast<Controls*>(glfwGetWindowUserPointer(window))->animation;
+    animation.update(glfwGetTime());
+    if (key >= GLFW_KEY_1 && key <= GLFW_KEY_3) {
+        const auto next = static_cast<Mode>(key - GLFW_KEY_0);
+        if (next == animation.mode) return;
+        animation.mode = next;
+    } else if (key == GLFW_KEY_SPACE) {
+        if (!animation.toggle()) return;
+    } else if (key == GLFW_KEY_R) {
+        if (animation.reset()) std::cout << "Animation reset to zero" << std::endl;
+        return;
+    } else {
+        return;
     }
+    glfwSetWindowTitle(window, title(animation));
+    std::cout << title(animation) << std::endl;
 }
 
 void render(GLFWwindow* window, bool smokeTest)
@@ -94,7 +104,7 @@ void render(GLFWwindow* window, bool smokeTest)
     Camera& camera = controls.camera;
     if (!smokeTest) {
         glfwSetWindowUserPointer(window, &controls);
-        glfwSetKeyCallback(window, selectMode);
+        glfwSetKeyCallback(window, handleKey);
         glfwSetCursorPosCallback(window, [](GLFWwindow* w, double x, double y) {
             static_cast<Controls*>(glfwGetWindowUserPointer(w))->camera.look(x, y);
         });
@@ -108,7 +118,9 @@ void render(GLFWwindow* window, bool smokeTest)
     glClearColor(0.10f, 0.10f, 0.10f, 1.0f);
     checkGL("Scene initialization");
 
+    auto& animation = controls.animation;
     double previous = glfwGetTime();
+    animation.lastUpdate = previous;
     while (!glfwWindowShouldClose(window)) {
         int width, height;
         glfwGetFramebufferSize(window, &width, &height);
@@ -122,6 +134,7 @@ void render(GLFWwindow* window, bool smokeTest)
         }
         const double now = glfwGetTime();
         if (!smokeTest) {
+            animation.update(now);
             camera.move(window, float(now - previous));
         }
         previous = now;
@@ -130,10 +143,14 @@ void render(GLFWwindow* window, bool smokeTest)
         const auto projection = glm::perspective(glm::radians(camera.fov),
                                                  float(width) / height, 0.1f, 100.0f);
         glViewport(0, 0, width, height);
-        auto drawScene = [&](Mode mode, float intensity, glm::vec3 light) {
+        auto drawScene = [&](Mode mode, float intensity, glm::vec3 light,
+                             double seconds, float speed, bool fade) {
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
             lighting.use();
-            lighting.set("emissionEnabled", int(mode == Mode::StaticEmission));
+            lighting.set("mode", static_cast<int>(mode));
+            lighting.set("animationPhase", float(seconds / Animation::period));
+            lighting.set("scrollCycles", float(speed * Animation::period));
+            lighting.set("fadeEnabled", int(fade));
             lighting.set("material.emissionIntensity", intensity);
             lighting.set("light.ambient", light * 0.2f);
             lighting.set("light.diffuse", light * 0.8f);
@@ -150,25 +167,17 @@ void render(GLFWwindow* window, bool smokeTest)
         };
 
         if (smokeTest) {
-            auto capture = [&](Mode mode, float intensity, glm::vec3 light) {
-                drawScene(mode, intensity, light);
+            auto capture = [&](Mode mode, float intensity, glm::vec3 light, double seconds = 0,
+                               float speed = Animation::scrollSpeed, bool fade = true) {
+                drawScene(mode, intensity, light, seconds, speed, fade);
                 auto frame = smoke::read(width, height);
                 checkGL("Drawing and readback");
                 return frame;
             };
-            const glm::vec3 off(0.0f);
-            const auto base = capture(Mode::Baseline, emissionIntensity, lightColor);
-            const auto enabled = capture(Mode::StaticEmission, emissionIntensity, lightColor);
-            const auto dark = capture(Mode::Baseline, emissionIntensity, off);
-            const auto isolated = capture(Mode::StaticEmission, emissionIntensity, off);
-            const auto zero = capture(Mode::StaticEmission, 0.0f, lightColor);
-            const auto restored = capture(Mode::Baseline, emissionIntensity, lightColor);
-            smoke::compare(base, enabled, dark, isolated, zero, restored);
-            smoke::save(base, width, height, "baseline.ppm");
-            smoke::save(enabled, width, height, "static.ppm");
-            smoke::save(isolated, width, height, "isolated.ppm");
+            smoke::validate(capture, width, height, emissionIntensity, projection * view);
         } else {
-            drawScene(controls.mode, emissionIntensity, lightColor);
+            drawScene(animation.mode, emissionIntensity, lightColor, animation.seconds,
+                      Animation::scrollSpeed, true);
         }
         glfwSwapBuffers(window);
         glfwPollEvents();
@@ -230,7 +239,7 @@ int main(int argc, char** argv)
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-    GLFWwindow* window = glfwCreateWindow(1280, 720, title(Mode::StaticEmission), nullptr, nullptr);
+    GLFWwindow* window = glfwCreateWindow(1280, 720, title(Animation{}), nullptr, nullptr);
     if (!window) {
         std::cerr << "Could not create an OpenGL 3.3 Core window.\n";
         glfwTerminate();
