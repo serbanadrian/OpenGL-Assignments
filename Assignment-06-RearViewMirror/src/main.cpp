@@ -2,6 +2,10 @@
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 
+#include "Camera.hpp"
+#include "Scene.hpp"
+#include "SmokeTest.hpp"
+
 #include <cstdlib>
 #include <iostream>
 #include <string_view>
@@ -9,9 +13,59 @@
 namespace {
 constexpr char windowTitle[] = "OpenGL - Assignment 06 - Rear View Mirror";
 
-void resizeFramebuffer(GLFWwindow*, int width, int height)
+Camera& cameraFor(GLFWwindow* window)
 {
-    glViewport(0, 0, width, height);
+    return *static_cast<Camera*>(glfwGetWindowUserPointer(window));
+}
+
+void interactive(GLFWwindow* window, const Scene& scene)
+{
+    Camera camera;
+    glfwSetWindowUserPointer(window, &camera);
+    glfwSetKeyCallback(window, [](GLFWwindow* w, int key, int, int action, int) {
+        if (action != GLFW_PRESS) return;
+        if (key == GLFW_KEY_ESCAPE) glfwSetWindowShouldClose(w, GLFW_TRUE);
+        if (key == GLFW_KEY_R) cameraFor(w).reset();
+    });
+    glfwSetCursorPosCallback(window, [](GLFWwindow* w, double x, double y) {
+        cameraFor(w).look(x, y);
+    });
+    glfwSetScrollCallback(window, [](GLFWwindow* w, double, double y) {
+        cameraFor(w).zoom(y);
+    });
+    glfwSetWindowFocusCallback(window, [](GLFWwindow* w, int) {
+        cameraFor(w).discardMouseDelta();
+    });
+    glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+
+    auto down = [window](int key) { return glfwGetKey(window, key) == GLFW_PRESS; };
+    double previous = glfwGetTime();
+    while (!glfwWindowShouldClose(window)) {
+        glfwPollEvents();
+        int width, height;
+        glfwGetFramebufferSize(window, &width, &height);
+        if (width <= 0 || height <= 0 || glfwGetWindowAttrib(window, GLFW_ICONIFIED)) {
+            if (!glfwWindowShouldClose(window)) glfwWaitEvents();
+            previous = glfwGetTime();
+            camera.discardMouseDelta();
+            continue;
+        }
+        const double now = glfwGetTime();
+        camera.move(float(down(GLFW_KEY_W) - down(GLFW_KEY_S)),
+                    float(down(GLFW_KEY_D) - down(GLFW_KEY_A)), float(now - previous));
+        previous = now;
+        const auto projection = glm::perspective(glm::radians(camera.fov),
+                                                 float(width)/height, 0.1f, 80.f);
+        glViewport(0, 0, width, height);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        scene.render(camera.view(), projection, camera.position);
+        glfwSwapBuffers(window);
+    }
+    glfwSetKeyCallback(window, nullptr);
+    glfwSetCursorPosCallback(window, nullptr);
+    glfwSetScrollCallback(window, nullptr);
+    glfwSetWindowFocusCallback(window, nullptr);
+    glfwSetWindowUserPointer(window, nullptr);
 }
 
 int run(GLFWwindow* window, bool smokeTest)
@@ -35,37 +89,32 @@ int run(GLFWwindow* window, bool smokeTest)
         return EXIT_FAILURE;
     }
 
-    glfwSetFramebufferSizeCallback(window, resizeFramebuffer);
-    int width, height;
-    glfwGetFramebufferSize(window, &width, &height);
-    if (smokeTest && (width <= 0 || height <= 0)) {
-        std::cerr << "The initial framebuffer has no drawable area.\n";
+    glfwSwapInterval(1);
+    glEnable(GL_DEPTH_TEST);
+    glClearColor(0.10f, 0.10f, 0.10f, 1.0f);
+    try {
+        Scene scene;
+        if (glGetError() != GL_NO_ERROR) throw std::runtime_error("Scene initialization failed");
+        if (smokeTest) {
+            int width, height;
+            glfwGetFramebufferSize(window, &width, &height);
+            if (width <= 0 || height <= 0) throw std::runtime_error("No drawable area");
+            glViewport(0, 0, width, height);
+            smoke::validate(scene, width, height);
+            glfwSwapBuffers(window);
+        } else {
+            interactive(window, scene);
+        }
+    } catch (const std::exception& e) {
+        std::cerr << e.what() << "\nWorking directory: " << std::filesystem::current_path()
+                  << "\nRun from Assignment-06-RearViewMirror.\n";
         return EXIT_FAILURE;
     }
-    resizeFramebuffer(window, width, height);
-    glfwSwapInterval(1);
-    glClearColor(0.10f, 0.10f, 0.10f, 1.0f);
-
-    while (!glfwWindowShouldClose(window)) {
-        glClear(GL_COLOR_BUFFER_BIT);
-        glfwSwapBuffers(window);
-        glfwPollEvents();
-
-        if (smokeTest) {
-            const GLenum error = glGetError();
-            if (error != GL_NO_ERROR) {
-                std::cerr << "OpenGL error after first frame: 0x" << std::hex << error << '\n';
-                return EXIT_FAILURE;
-            }
-            std::cout << "Smoke test passed: cleared and presented one frame ("
-                      << width << " x " << height << ").\n";
-            return EXIT_SUCCESS;
-        }
-        if (glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS) {
-            glfwSetWindowShouldClose(window, GLFW_TRUE);
-        }
+    if (glGetError() != GL_NO_ERROR) {
+        std::cerr << "OpenGL error during rendering or cleanup.\n";
+        return EXIT_FAILURE;
     }
-    return smokeTest ? EXIT_FAILURE : EXIT_SUCCESS;
+    return EXIT_SUCCESS;
 }
 } // namespace
 
