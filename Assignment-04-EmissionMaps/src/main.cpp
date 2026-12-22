@@ -5,11 +5,11 @@
 #include "Camera.hpp"
 #include "Cube.hpp"
 #include "Shader.hpp"
+#include "SmokeTest.hpp"
 
 #include <cstdlib>
 #include <filesystem>
 #include <stdexcept>
-#include <vector>
 #include <iostream>
 #include <string_view>
 
@@ -41,25 +41,29 @@ void draw(const Cube& cube, const char* label, bool test)
     }
 }
 
-void checkFrame(int width, int height)
+enum class Mode { Baseline = 1, StaticEmission = 2 };
+constexpr float emissionIntensity = 0.8f;
+
+struct Controls {
+    Camera camera;
+    Mode mode = Mode::StaticEmission;
+};
+
+const char* title(Mode mode)
 {
-    std::vector<unsigned char> pixels(size_t(width) * height * 4);
-    glReadBuffer(GL_BACK);
-    glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
-    checkGL("Framebuffer readback");
-    size_t changed = 0;
-    for (size_t i = 0; i < pixels.size(); i += 4) {
-        // Compare with the background at the lower left, ignoring small rounding differences.
-        for (int c = 0; c < 3; ++c) {
-            if (std::abs(pixels[i + c] - pixels[c]) > 5) {
-                ++changed;
-                break;
-            }
-        }
-    }
-    std::cout << "Pixels distinct from background: " << changed << '\n';
-    if (changed < size_t(width) * height / 100) {
-        throw std::runtime_error("Less than 1% of the frame differs from the background");
+    return mode == Mode::Baseline ? "OpenGL Emission Maps - 1 Lighting Maps Baseline"
+                                  : "OpenGL Emission Maps - 2 Static Emission Map";
+}
+
+void selectMode(GLFWwindow* window, int key, int, int action, int)
+{
+    if (action != GLFW_PRESS || (key != GLFW_KEY_1 && key != GLFW_KEY_2)) return;
+    auto& mode = static_cast<Controls*>(glfwGetWindowUserPointer(window))->mode;
+    const Mode next = key == GLFW_KEY_1 ? Mode::Baseline : Mode::StaticEmission;
+    if (next != mode) {
+        mode = next;
+        glfwSetWindowTitle(window, title(mode));
+        std::cout << title(mode) << std::endl;
     }
 }
 
@@ -70,6 +74,7 @@ void render(GLFWwindow* window, bool smokeTest)
     Cube cube;
     Texture diffuse("assets/textures/container2.png", 0);
     Texture specular("assets/textures/container2_specular.png", 1);
+    Texture emission("assets/textures/matrix.jpg", 2);
 
     const glm::vec3 lightPosition(1.2f, 1.0f, 1.6f);
     const glm::vec3 lightColor(1.0f);
@@ -78,23 +83,23 @@ void render(GLFWwindow* window, bool smokeTest)
     lighting.set("model", identity);
     lighting.set("material.diffuse", 0);
     lighting.set("material.specular", 1);
+    lighting.set("material.emission", 2);
     lighting.set("material.shininess", 32.0f);
     lighting.set("light.position", lightPosition);
-    lighting.set("light.ambient", lightColor * 0.2f);
-    lighting.set("light.diffuse", lightColor * 0.8f);
-    lighting.set("light.specular", lightColor);
     lamp.use();
     lamp.set("model", glm::scale(glm::translate(identity, lightPosition), glm::vec3(0.2f)));
     lamp.set("lightColor", lightColor);
 
-    Camera camera;
+    Controls controls;
+    Camera& camera = controls.camera;
     if (!smokeTest) {
-        glfwSetWindowUserPointer(window, &camera);
+        glfwSetWindowUserPointer(window, &controls);
+        glfwSetKeyCallback(window, selectMode);
         glfwSetCursorPosCallback(window, [](GLFWwindow* w, double x, double y) {
-            static_cast<Camera*>(glfwGetWindowUserPointer(w))->look(x, y);
+            static_cast<Controls*>(glfwGetWindowUserPointer(w))->camera.look(x, y);
         });
         glfwSetScrollCallback(window, [](GLFWwindow* w, double, double offset) {
-            auto& cam = *static_cast<Camera*>(glfwGetWindowUserPointer(w));
+            auto& cam = static_cast<Controls*>(glfwGetWindowUserPointer(w))->camera;
             cam.fov = std::clamp(cam.fov - float(offset), 15.0f, 75.0f);
         });
         glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
@@ -125,20 +130,45 @@ void render(GLFWwindow* window, bool smokeTest)
         const auto projection = glm::perspective(glm::radians(camera.fov),
                                                  float(width) / height, 0.1f, 100.0f);
         glViewport(0, 0, width, height);
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-        lighting.use();
-        lighting.set("view", view);
-        lighting.set("projection", projection);
-        lighting.set("cameraPosition", camera.position);
-        draw(cube, "Container", smokeTest);
+        auto drawScene = [&](Mode mode, float intensity, glm::vec3 light) {
+            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+            lighting.use();
+            lighting.set("emissionEnabled", int(mode == Mode::StaticEmission));
+            lighting.set("material.emissionIntensity", intensity);
+            lighting.set("light.ambient", light * 0.2f);
+            lighting.set("light.diffuse", light * 0.8f);
+            lighting.set("light.specular", light);
+            lighting.set("view", view);
+            lighting.set("projection", projection);
+            lighting.set("cameraPosition", camera.position);
+            draw(cube, "Container", smokeTest);
 
-        lamp.use();
-        lamp.set("view", view);
-        lamp.set("projection", projection);
-        draw(cube, "Lamp", smokeTest);
+            lamp.use();
+            lamp.set("view", view);
+            lamp.set("projection", projection);
+            draw(cube, "Lamp", smokeTest);
+        };
+
         if (smokeTest) {
-            checkGL("Drawing");
-            checkFrame(width, height);
+            auto capture = [&](Mode mode, float intensity, glm::vec3 light) {
+                drawScene(mode, intensity, light);
+                auto frame = smoke::read(width, height);
+                checkGL("Drawing and readback");
+                return frame;
+            };
+            const glm::vec3 off(0.0f);
+            const auto base = capture(Mode::Baseline, emissionIntensity, lightColor);
+            const auto enabled = capture(Mode::StaticEmission, emissionIntensity, lightColor);
+            const auto dark = capture(Mode::Baseline, emissionIntensity, off);
+            const auto isolated = capture(Mode::StaticEmission, emissionIntensity, off);
+            const auto zero = capture(Mode::StaticEmission, 0.0f, lightColor);
+            const auto restored = capture(Mode::Baseline, emissionIntensity, lightColor);
+            smoke::compare(base, enabled, dark, isolated, zero, restored);
+            smoke::save(base, width, height, "baseline.ppm");
+            smoke::save(enabled, width, height, "static.ppm");
+            smoke::save(isolated, width, height, "isolated.ppm");
+        } else {
+            drawScene(controls.mode, emissionIntensity, lightColor);
         }
         glfwSwapBuffers(window);
         glfwPollEvents();
@@ -147,6 +177,7 @@ void render(GLFWwindow* window, bool smokeTest)
         }
     }
     glUseProgram(0);
+    glfwSetKeyCallback(window, nullptr);
     glfwSetCursorPosCallback(window, nullptr);
     glfwSetScrollCallback(window, nullptr);
     glfwSetWindowUserPointer(window, nullptr);
@@ -199,7 +230,7 @@ int main(int argc, char** argv)
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-    GLFWwindow* window = glfwCreateWindow(1280, 720, "OpenGL Emission Maps", nullptr, nullptr);
+    GLFWwindow* window = glfwCreateWindow(1280, 720, title(Mode::StaticEmission), nullptr, nullptr);
     if (!window) {
         std::cerr << "Could not create an OpenGL 3.3 Core window.\n";
         glfwTerminate();
