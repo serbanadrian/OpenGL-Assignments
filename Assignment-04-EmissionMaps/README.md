@@ -1,10 +1,42 @@
 # OpenGL Emission Maps
 
-Exercise 4.1 adds static emission to the accepted Phase 2
-[Lighting Maps](https://learnopengl.com/Lighting/Lighting-maps) scene.
-Press **1** for the Phong baseline or **2** for static emission (the default).
-The window title identifies the mode. Switching preserves the camera, lamp
-and container. Exercise 4.2 is pending.
+Exercises 4.1 and 4.2 extend the [Lighting Maps](https://learnopengl.com/Lighting/Lighting-maps)
+scene. The title shows the mode and animation state.
+
+| Key | Action |
+| --- | --- |
+| 1 | Phong baseline |
+| 2 | Static emission at intensity 0.8 |
+| 3 | Animated emission (startup mode) |
+| Space | Pause or resume in Mode 3 |
+| R | Reset to full emission at time zero in Mode 3, preserving pause state |
+
+## Animated emission
+
+Only the emission sampler moves. For elapsed animation seconds t, the GLSL
+fragment shader uses the following equivalent expressions:
+
+```text
+emissionUV = (u, v + 0.25 * t)
+fade = 0.5 + 0.5 * cos(2 * pi * t / 4)
+emission = texture(material.emission, emissionUV).rgb * 0.8 * fade
+```
+
+Increasing sampled V moves letters downward on the front face because surface
+V increases upward. GL_REPEAT wraps the offset without cutting interpolated
+UVs at a seam. The source image and its border scroll together. Diffuse and
+specular UVs, the lamp and external light remain unchanged.
+
+No separate instructor handout was present. LearnOpenGL explains self-emission
+without prescribing animation timing. The Phase 4 defaults synchronize one
+texture repeat with one smooth fade every four seconds. Intensity is 0.8,
+0.4, 0, 0.4 and 0.8 at seconds 0 through 4.
+
+Animation.hpp accumulates elapsed GLFW time in double precision only in running
+Mode 3. It wraps every four seconds and sends a bounded phase to the shader.
+Keep speed times period an integer if changing these synchronized defaults.
+Key presses update the clock before transitions. Switching away freezes time
+and preserves pause state. Camera movement uses its own frame delta.
 
 ## Static emission
 
@@ -20,7 +52,7 @@ adds RGB directly without a specular mask. The map's own black border limits
 the pattern. Black contributes zero, though JPEG compression and filtering can
 leave small residuals. External light and surface color never scale emission.
 This is surface color only, with no light cast on neighbors, bloom or HDR.
-The display buffer clamps bright sums. The texture stays fixed in UV space.
+The display buffer clamps bright sums. In Mode 2 the texture stays fixed in UV space.
 
 ## Scene and lighting
 
@@ -100,7 +132,22 @@ zero intensity and restored baseline must match within 2 levels per RGB channel.
 The same tolerance allows rounding when comparing static RGB to the clamped
 sum of baseline and isolated emission. Exit 0 indicates success.
 
-Each run overwrites baseline.ppm, static.ppm and isolated.ppm under build/phase3.
+If present, build/phase3/baseline.ppm and static.ppm must match exactly.
+Keep those local references at the original resolution on the same GPU.
+Without them the test reports the missing comparison and runs all internal checks.
+
+Additional frames at seconds 0 through 4 test the synchronized cycle, scrolling
+with fade disabled, fading with zero speed and emission without external light.
+The test checks the additive equation within two RGB levels and requires exact
+lamp/background equality. It checks the cosine at quarter-second intervals.
+On the front face, 7,290 projected samples compare the expected vertical shift
+against no shift, reverse motion and horizontal drift of +/-0.03 UV. Expected
+mean green error must be below 75% of the best alternative. Simulated clock
+tests cover pauses, resets, inactive modes, frame rates and large elapsed times.
+
+Each run writes PPM captures under build/phase4. Set EMISSION_PREVIEW=1 in
+the process environment to also write 48 frames at 12 fps for a four-second
+preview. PNG encoding is separate. These are development checks only.
 To check that a missing JPEG produces the expected error and exit 1, run:
 
 ~~~powershell
@@ -112,7 +159,13 @@ Each test creates an isolated folder under build/phase3 with shaders and PNGs on
 
 ## Controls and visual acceptance
 
-Start in Mode 2. Verify green letters on the front and shaded faces. Switch
+Start in Mode 3. Check for downward motion, a smooth fade to the baseline at
+two seconds and a seamless return at four. Pause with Space and move the camera.
+Press R while paused and compare with Mode 2. Return to 3, resume and reset
+while running. Verify no jumps after switching away and back. Space and R
+must be ignored in Modes 1 and 2. Check title, pause state and key repeats.
+
+Select Mode 2. Verify green letters on the front and shaded faces. Switch
 between 1 and 2 without moving. Only the lettering should change in the scene.
 Check the title and one log per transition, including when holding a key.
 Move around in Mode 2 and verify the letters stay attached and do not animate.

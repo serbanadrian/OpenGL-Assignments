@@ -16,13 +16,30 @@ struct Light {
 
 uniform Material material;
 uniform Light light;
-uniform bool emissionEnabled;
+uniform int mode;
+uniform float animationPhase; // One turn per cycle
+uniform float scrollCycles;
+uniform bool fadeEnabled;
 uniform vec3 cameraPosition;
 
 in vec3 worldPosition;
 in vec3 worldNormal;
 in vec2 texCoord;
 out vec4 color;
+
+vec3 emissionColor()
+{
+    if (mode == 1) return vec3(0.0);
+    vec2 uv = texCoord;
+    float intensity = material.emissionIntensity;
+    if (mode == 3) {
+        uv.y += scrollCycles * animationPhase;
+        if (fadeEnabled) {
+            intensity *= 0.5 + 0.5 * cos(6.28318530718 * animationPhase);
+        }
+    }
+    return texture(material.emission, uv).rgb * intensity;
+}
 
 void main()
 {
@@ -38,9 +55,6 @@ void main()
     vec3 ambient = light.ambient * base;
     vec3 diffuse = light.diffuse * lambert * base;
     vec3 specular = light.specular * highlight * mask;
-    vec3 emission = vec3(0.0);
-    if (emissionEnabled) {
-        emission = texture(material.emission, texCoord).rgb * material.emissionIntensity;
-    }
+    vec3 emission = emissionColor();
     color = vec4(ambient + diffuse + specular + emission, 1.0);
 }

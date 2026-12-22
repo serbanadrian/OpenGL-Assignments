@@ -9,8 +9,9 @@ root has no shared build step.
 
 [Assignment 04](Assignment-04-EmissionMaps/README.md) renders a textured container
 with Phong lighting, diffuse and specular maps, a visible lamp and a movable
-camera. Exercise 4.1 is implemented. Press 1 for the baseline or 2 for static
-emission (default). Animated emission (4.2) is pending.
+camera. Exercises 4.1 and 4.2 are implemented. Press 1 for the baseline, 2 for
+static emission or 3 for animated emission (default). Space pauses or resumes
+the animation and R resets it in Mode 3.
 
 ## Build and run
 
@@ -27,7 +28,7 @@ cmake --build --preset debug
 ~~~
 
 Replace debug with release in all three commands for an optimized build.
-Append --smoke-test to either executable to validate both modes and exit.
+Append --smoke-test to either executable to validate all three modes and exit.
 
 ## VS Code
 
