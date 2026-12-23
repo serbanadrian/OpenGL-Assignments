@@ -2,6 +2,9 @@
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 
+#include "Dice.hpp"
+#include "SmokeTest.hpp"
+#include <exception>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
@@ -28,7 +31,7 @@ bool checkFrame(int width, int height)
     glGetIntegerv(GL_VIEWPORT, viewport);
     unsigned char pixel[4]{};
     glReadBuffer(GL_BACK);
-    glReadPixels(width / 2, height / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+    glReadPixels(0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
     std::cout << "Drawable " << width << 'x' << height << ", viewport "
               << viewport[2] << 'x' << viewport[3] << ", RGB "
               << int(pixel[0]) << ' ' << int(pixel[1]) << ' ' << int(pixel[2]) << '\n';
@@ -40,6 +43,34 @@ bool checkFrame(int width, int height)
         return false;
     }
     return true;
+}
+
+bool present(GLFWwindow* window, bool smoke, const Dice& dice, const Shader& shader)
+{
+    while (!glfwWindowShouldClose(window) && !glfwFailed) {
+        int width, height;
+        glfwGetFramebufferSize(window, &width, &height);
+        if (width <= 0 || height <= 0 || glfwGetWindowAttrib(window, GLFW_ICONIFIED)) {
+            if (smoke) {
+                std::cerr << "No drawable framebuffer for smoke test.\n";
+                return false;
+            }
+            glfwWaitEvents();
+            continue;
+        }
+        if (smoke) {
+            validateDice(window, dice, shader);
+            glfwGetFramebufferSize(window, &width, &height);
+            if (width <= 0 || height <= 0) return false;
+        }
+        renderDice(dice, shader, presentation(width, height), width, height);
+        if (smoke && !checkFrame(width, height)) return false;
+        glfwSwapBuffers(window);
+        if (!checkGL("Presentation") || glfwFailed) return false;
+        if (smoke) return true;
+        glfwPollEvents();
+    }
+    return !smoke && !glfwFailed;
 }
 
 bool run(GLFWwindow* window, bool smoke)
@@ -69,26 +100,23 @@ bool run(GLFWwindow* window, bool smoke)
     glClearColor(red, green, blue, 1.0f);
     if (glfwFailed || !checkGL("Initialization")) return false;
 
-    while (!glfwWindowShouldClose(window) && !glfwFailed) {
-        int width, height;
-        glfwGetFramebufferSize(window, &width, &height);
-        if (width <= 0 || height <= 0 || glfwGetWindowAttrib(window, GLFW_ICONIFIED)) {
-            if (smoke) {
-                std::cerr << "No drawable framebuffer for smoke test.\n";
-                return false;
-            }
-            glfwWaitEvents();
-            continue;
-        }
-        glViewport(0, 0, width, height);
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-        if (smoke && !checkFrame(width, height)) return false;
-        glfwSwapBuffers(window);
-        if (!checkGL("Presentation") || glfwFailed) return false;
-        if (smoke) return true;
-        glfwPollEvents();
+    glEnable(GL_CULL_FACE);
+    bool ok = false;
+    GLuint vao = 0, vbo = 0;
+    try {
+        Dice dice;
+        vao = dice.arrayId();
+        vbo = dice.bufferId();
+        Shader shader("shaders/dice.vert", "shaders/dice.frag");
+        ok = present(window, smoke, dice, shader);
+    } catch (const std::exception& e) {
+        std::cerr << e.what() << "\nRun from Assignment-03-RotatingDice.\n";
     }
-    return !smoke && !glfwFailed;
+    if (smoke && (glIsVertexArray(vao) || glIsBuffer(vbo))) {
+        std::cerr << "Geometry cleanup failed.\n";
+        return false;
+    }
+    return checkGL("Cleanup") && ok;
 }
 } // namespace
 
