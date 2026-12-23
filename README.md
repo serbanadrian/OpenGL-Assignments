@@ -4,6 +4,11 @@ Independent computer graphics projects for a Game Development master's program.
 Each assignment has its own source, assets, build presets and documentation.
 Configure CMake inside the chosen assignment directory.
 
+## [Assignment 03 - Rotating Dice](Assignment-03-RotatingDice/README.md)
+
+Phase 0 provides an independent OpenGL 3.3 Core window and smoke test.
+The rotating die and procedural pips are planned. Manual acceptance is pending.
+
 ## [Assignment 04 · Lighting Maps and Emission Maps](Assignment-04-EmissionMaps/README.md)
 
 Compare Phong lighting, static emission (4.1) and animated emission (4.2)
