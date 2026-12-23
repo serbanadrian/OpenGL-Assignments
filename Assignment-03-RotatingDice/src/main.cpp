@@ -45,8 +45,12 @@ bool checkFrame(int width, int height)
     return true;
 }
 
-bool present(GLFWwindow* window, bool smoke, const Dice& dice, const Shader& shader)
+bool present(GLFWwindow* window, bool smoke, const Dice& dice, const Shader& shader,
+             DiceController& controller)
 {
+    double previous = 0;
+    bool firstFrame = true;
+    auto held = [window](int key) { return glfwGetKey(window, key) == GLFW_PRESS; };
     while (!glfwWindowShouldClose(window) && !glfwFailed) {
         int width, height;
         glfwGetFramebufferSize(window, &width, &height);
@@ -55,6 +59,7 @@ bool present(GLFWwindow* window, bool smoke, const Dice& dice, const Shader& sha
                 std::cerr << "No drawable framebuffer for smoke test.\n";
                 return false;
             }
+            firstFrame = true;
             glfwWaitEvents();
             continue;
         }
@@ -63,7 +68,13 @@ bool present(GLFWwindow* window, bool smoke, const Dice& dice, const Shader& sha
             glfwGetFramebufferSize(window, &width, &height);
             if (width <= 0 || height <= 0) return false;
         }
-        renderDice(dice, shader, presentation(width, height), width, height);
+        const double now = glfwGetTime();
+        controller.update(firstFrame ? 0.0 : now - previous,
+                          {held(GLFW_KEY_UP), held(GLFW_KEY_DOWN),
+                           held(GLFW_KEY_LEFT), held(GLFW_KEY_RIGHT)});
+        previous = now;
+        firstFrame = false;
+        renderDice(dice, shader, presentation(width, height, controller), width, height);
         if (smoke && !checkFrame(width, height)) return false;
         glfwSwapBuffers(window);
         if (!checkGL("Presentation") || glfwFailed) return false;
@@ -92,9 +103,22 @@ bool run(GLFWwindow* window, bool smoke)
     }
 
     glfwSwapInterval(1);
+    DiceController controller;
+    if (!smoke) {
+        std::cout << "Space: pause/resume | Arrows: rotate | Wheel: zoom | R: reset | Esc: close"
+                  << std::endl;
+        glfwSetWindowUserPointer(window, &controller);
+        glfwSetScrollCallback(window, [](GLFWwindow* w, double, double steps) {
+            static_cast<DiceController*>(glfwGetWindowUserPointer(w))->zoom(steps);
+        });
+    }
     glfwSetKeyCallback(window, [](GLFWwindow* w, int key, int, int action, int) {
-        if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS)
-            glfwSetWindowShouldClose(w, GLFW_TRUE);
+        if (action != GLFW_PRESS) return;
+        if (key == GLFW_KEY_ESCAPE) glfwSetWindowShouldClose(w, GLFW_TRUE);
+        auto* state = static_cast<DiceController*>(glfwGetWindowUserPointer(w));
+        if (!state) return;
+        if (key == GLFW_KEY_SPACE) state->toggle();
+        if (key == GLFW_KEY_R) state->reset();
     });
     glEnable(GL_DEPTH_TEST);
     glClearColor(red, green, blue, 1.0f);
@@ -108,10 +132,13 @@ bool run(GLFWwindow* window, bool smoke)
         vao = dice.arrayId();
         vbo = dice.bufferId();
         Shader shader("shaders/dice.vert", "shaders/dice.frag");
-        ok = present(window, smoke, dice, shader);
+        ok = present(window, smoke, dice, shader, controller);
     } catch (const std::exception& e) {
         std::cerr << e.what() << "\nRun from Assignment-03-RotatingDice.\n";
     }
+    glfwSetScrollCallback(window, nullptr);
+    glfwSetKeyCallback(window, nullptr);
+    glfwSetWindowUserPointer(window, nullptr);
     if (smoke && (glIsVertexArray(vao) || glIsBuffer(vbo))) {
         std::cerr << "Geometry cleanup failed.\n";
         return false;

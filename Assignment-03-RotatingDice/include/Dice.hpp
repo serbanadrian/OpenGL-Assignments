@@ -1,5 +1,6 @@
 #pragma once
 #include "Shader.hpp"
+#include "DiceController.hpp"
 
 struct Vertex {
     glm::vec3 position, normal;
@@ -26,5 +27,5 @@ struct View {
     glm::vec3 eye;
 };
 
-View presentation(int width, int height);
+View presentation(int width, int height, const DiceController& controller = {});
 void renderDice(const Dice& dice, const Shader& shader, const View& state, int width, int height);
