@@ -1,6 +1,7 @@
 #pragma once
 #include "Mirror.hpp"
 #include "SmokeTest.hpp"
+#include "RefinementTest.hpp"
 #include <GLFW/glfw3.h>
 
 struct MirrorProbe {
@@ -105,6 +106,7 @@ inline void validateMirror(GLFWwindow* window, const Scene& scene)
         require(probe.live(), "Missing quad resources");
         Camera camera;
         MirrorSettings settings;
+        settings.refined = false; // Preserve all Phase 3 checks in Classic.
         require(settings.visible && settings.flip, "Incorrect defaults");
         int w, h;
         glfwGetFramebufferSize(window,&w,&h);
@@ -135,6 +137,7 @@ inline void validateMirror(GLFWwindow* window, const Scene& scene)
                     !state(GL_TEXTURE_BINDING_2D), "Overlay state leaked");
             return verifyOverlay(raw,before,after,w,h,r,settings.flip);
         };
+        validateRefinement(scene,target,mirror,w,h);
         auto initial = frame("mirror",layout);
         if (layout.width >= 320) checkObjects(initial,layout,true);
         settings.toggleFlip();
@@ -181,6 +184,7 @@ inline void validateMirror(GLFWwindow* window, const Scene& scene)
             layout = checkLayout(w,h);
             const auto name = "window-"+std::to_string(w)+"x"+std::to_string(h);
             frame(name.c_str(),layout);
+            refinedFrame(scene,target,mirror,w,h,"refined-"+name);
             glfwSwapBuffers(window);
         }
         return probe;

@@ -14,6 +14,6 @@ metal frame. Press 1, 2 or 3 to change modes and M to compare the material mask.
 
 ## [Assignment 06 - Rear View Mirror](Assignment-06-RearViewMirror/README.md)
 
-Phase 3 displays a live framebuffer-based rear-view mirror at the top center.
-Use M for visibility and F for horizontal inversion.
+Phase 4 adds a rounded rear-view mirror and skips hidden mirror rendering.
+Use B for style, M for visibility and F for horizontal inversion.
 Open the assignment folder directly for its VS Code build and debug tasks.

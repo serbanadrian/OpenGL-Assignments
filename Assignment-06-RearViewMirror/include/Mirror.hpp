@@ -3,6 +3,8 @@
 
 struct MirrorSettings {
     bool visible = true;
+    bool refined = true;
+    void toggleStyle() { refined = !refined; }
     bool flip = true;
     void toggleVisibility() { visible = !visible; }
     void toggleFlip() { flip = !flip; }
@@ -13,6 +15,13 @@ struct Rect {
 };
 
 Rect mirrorLayout(int width, int height);
+
+struct Housing {
+    Rect outer;
+    int thickness, radius;
+};
+
+Housing housingFor(Rect image);
 
 class Mirror {
 public:

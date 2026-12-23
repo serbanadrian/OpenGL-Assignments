@@ -11,6 +11,15 @@ Rect mirrorLayout(int width, int height)
     return {(width-8*blocks)/2, height-margin-3*blocks, 8*blocks, 3*blocks};
 }
 
+Housing housingFor(Rect image)
+{
+    if (!image.height) return {};
+    const int t = std::clamp((image.height+9)/19, 1, 32);
+    const int radius = std::clamp((image.height+7)/14, 1, std::min(48,image.height/2));
+    // Keep the original top gap and move the glass down by one wall thickness.
+    return {{image.x-t, image.y-2*t, image.width+2*t, image.height+2*t}, t, radius};
+}
+
 Mirror::Mirror()
 {
     // Counterclockwise clip-space triangles, UV origin at lower left.
@@ -47,16 +56,26 @@ void Mirror::draw(GLuint texture, int width, int height, Rect area, MirrorSettin
 {
     if (!settings.visible || !area.width || !area.height) return;
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    const auto frame = housingFor(area);
+    if (settings.refined) area = frame.outer;
     glViewport(area.x, area.y, area.width, area.height);
     glDisable(GL_DEPTH_TEST);
     glDepthMask(GL_FALSE);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glDisable(GL_CULL_FACE);
-    glDisable(GL_BLEND);
+    glBlendEquation(GL_FUNC_ADD);
+    if (settings.refined) {
+        glEnable(GL_BLEND);
+        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    } else {
+        glDisable(GL_BLEND);
+    }
     glDisable(GL_SCISSOR_TEST);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, texture);
     shader.use();
+    shader.set("frame", glm::vec3(area.width,area.height,settings.refined ? frame.thickness : 0));
+    shader.set("radius", float(frame.radius));
     shader.set("rearViewTexture", 0);
     shader.set("flipHorizontal", int(settings.flip));
     glBindVertexArray(vao);
@@ -64,6 +83,8 @@ void Mirror::draw(GLuint texture, int width, int height, Rect area, MirrorSettin
     glBindVertexArray(0);
     glUseProgram(0);
     glBindTexture(GL_TEXTURE_2D, 0);
+    glDisable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ZERO);
     glDepthMask(GL_TRUE);
     glEnable(GL_DEPTH_TEST);
     glViewport(0, 0, width, height);

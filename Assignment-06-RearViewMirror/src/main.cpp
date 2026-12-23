@@ -2,7 +2,7 @@
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 
-#include "Camera.hpp"
+#include "Controls.hpp"
 #include "Scene.hpp"
 #include "Passes.hpp"
 #include "MirrorTest.hpp"
@@ -31,11 +31,8 @@ void interactive(GLFWwindow* window, const Scene& scene, const Framebuffer& targ
     Camera& camera = input.camera;
     glfwSetWindowUserPointer(window, &input);
     glfwSetKeyCallback(window, [](GLFWwindow* w, int key, int, int action, int) {
-        if (action != GLFW_PRESS) return;
-        if (key == GLFW_KEY_ESCAPE) glfwSetWindowShouldClose(w, GLFW_TRUE);
-        if (key == GLFW_KEY_M) controls(w).mirror.toggleVisibility();
-        if (key == GLFW_KEY_F) controls(w).mirror.toggleFlip();
-        if (key == GLFW_KEY_R) controls(w).camera.reset();
+        if (action == GLFW_PRESS && key == GLFW_KEY_ESCAPE) glfwSetWindowShouldClose(w, GLFW_TRUE);
+        handleKey(controls(w).camera, controls(w).mirror, key, action);
     });
     glfwSetCursorPosCallback(window, [](GLFWwindow* w, double x, double y) {
         controls(w).camera.look(x, y);
@@ -64,14 +61,7 @@ void interactive(GLFWwindow* window, const Scene& scene, const Framebuffer& targ
         camera.move(float(down(GLFW_KEY_W) - down(GLFW_KEY_S)),
                     float(down(GLFW_KEY_D) - down(GLFW_KEY_A)), float(now - previous));
         previous = now;
-        renderRear(scene, camera, target);
-        beginWindow(width, height);
-        if (preview) {
-            previewRear(target, width, height);
-        } else {
-            renderForward(scene, camera, width, height);
-            mirror.draw(target.texture(), width, height, mirrorLayout(width, height), input.mirror);
-        }
+        renderFrame(scene, camera, target, mirror, input.mirror, width, height, preview);
         glfwSwapBuffers(window);
     }
     glfwSetKeyCallback(window, nullptr);
