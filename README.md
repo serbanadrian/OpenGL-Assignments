@@ -6,8 +6,9 @@ Configure CMake inside the chosen assignment directory.
 
 ## [Assignment 03 - Rotating Dice](Assignment-03-RotatingDice/README.md)
 
-Phase 2 adds automatic rotation, arrow-key rotation and wheel zoom. Space
-pauses and R resets. Phases 0-1 passed 32 manual checks. Phase 2 awaits acceptance.
+Implementation and final validation are complete. The die rotates automatically
+and supports pause, manual rotation, reset and wheel zoom. User-confirmed
+manual checks passed 82/82. Both packages are ready for LMS submission.
 
 ## [Assignment 04 · Lighting Maps and Emission Maps](Assignment-04-EmissionMaps/README.md)
 
