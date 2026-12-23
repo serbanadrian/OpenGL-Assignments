@@ -5,7 +5,7 @@
 #include "Camera.hpp"
 #include "Scene.hpp"
 #include "Passes.hpp"
-#include "SmokeTest.hpp"
+#include "MirrorTest.hpp"
 
 #include <cstdlib>
 #include <iostream>
@@ -14,28 +14,37 @@
 namespace {
 constexpr char windowTitle[] = "OpenGL - Assignment 06 - Rear View Mirror";
 
-Camera& cameraFor(GLFWwindow* window)
+struct Controls {
+    Camera camera;
+    MirrorSettings mirror;
+};
+
+Controls& controls(GLFWwindow* window)
 {
-    return *static_cast<Camera*>(glfwGetWindowUserPointer(window));
+    return *static_cast<Controls*>(glfwGetWindowUserPointer(window));
 }
 
-void interactive(GLFWwindow* window, const Scene& scene, const Framebuffer& target, bool preview)
+void interactive(GLFWwindow* window, const Scene& scene, const Framebuffer& target,
+                 const Mirror& mirror, bool preview)
 {
-    Camera camera;
-    glfwSetWindowUserPointer(window, &camera);
+    Controls input;
+    Camera& camera = input.camera;
+    glfwSetWindowUserPointer(window, &input);
     glfwSetKeyCallback(window, [](GLFWwindow* w, int key, int, int action, int) {
         if (action != GLFW_PRESS) return;
         if (key == GLFW_KEY_ESCAPE) glfwSetWindowShouldClose(w, GLFW_TRUE);
-        if (key == GLFW_KEY_R) cameraFor(w).reset();
+        if (key == GLFW_KEY_M) controls(w).mirror.toggleVisibility();
+        if (key == GLFW_KEY_F) controls(w).mirror.toggleFlip();
+        if (key == GLFW_KEY_R) controls(w).camera.reset();
     });
     glfwSetCursorPosCallback(window, [](GLFWwindow* w, double x, double y) {
-        cameraFor(w).look(x, y);
+        controls(w).camera.look(x, y);
     });
     glfwSetScrollCallback(window, [](GLFWwindow* w, double, double y) {
-        cameraFor(w).zoom(y);
+        controls(w).camera.zoom(y);
     });
     glfwSetWindowFocusCallback(window, [](GLFWwindow* w, int) {
-        cameraFor(w).discardMouseDelta();
+        controls(w).camera.discardMouseDelta();
     });
     glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
 
@@ -60,9 +69,8 @@ void interactive(GLFWwindow* window, const Scene& scene, const Framebuffer& targ
         if (preview) {
             previewRear(target, width, height);
         } else {
-            const auto projection = glm::perspective(glm::radians(camera.fov),
-                                                     float(width)/height, 0.1f, 80.f);
-            scene.render(camera.view(), projection, camera.position);
+            renderForward(scene, camera, width, height);
+            mirror.draw(target.texture(), width, height, mirrorLayout(width, height), input.mirror);
         }
         glfwSwapBuffers(window);
     }
@@ -106,10 +114,12 @@ int run(GLFWwindow* window, bool smokeTest, bool preview)
             if (width <= 0 || height <= 0) throw std::runtime_error("No drawable area");
             glViewport(0, 0, width, height);
             smoke::validate(scene, width, height);
+            smoke::validateMirror(window, scene);
             glfwSwapBuffers(window);
         } else {
             Framebuffer target(640, 240);
-            interactive(window, scene, target, preview);
+            Mirror mirror;
+            interactive(window, scene, target, mirror, preview);
         }
     } catch (const std::exception& e) {
         std::cerr << e.what() << "\nWorking directory: " << std::filesystem::current_path()

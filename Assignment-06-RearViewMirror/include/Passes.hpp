@@ -50,3 +50,10 @@ inline void previewRear(const Framebuffer& target, int w, int h)
                       GL_COLOR_BUFFER_BIT, GL_LINEAR);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
 }
+
+inline void renderForward(const Scene& scene, const Camera& camera, int width, int height)
+{
+    const auto projection = glm::perspective(glm::radians(camera.fov),
+                                             float(width)/height, 0.1f, 80.f);
+    scene.render(camera.view(), projection, camera.position);
+}

@@ -14,6 +14,6 @@ metal frame. Press 1, 2 or 3 to change modes and M to compare the material mask.
 
 ## [Assignment 06 - Rear View Mirror](Assignment-06-RearViewMirror/README.md)
 
-Phase 2 renders the rear warehouse view off-screen and adds a diagnostic preview.
-The planned mirror will display the rear view at the top of the window.
+Phase 3 displays a live framebuffer-based rear-view mirror at the top center.
+Use M for visibility and F for horizontal inversion.
 Open the assignment folder directly for its VS Code build and debug tasks.
