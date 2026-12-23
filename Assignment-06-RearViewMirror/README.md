@@ -5,10 +5,10 @@ the main window. The instructor's requirement is:
 
 > Using framebuffers, create a mirror that displays the back of the scene, similar to a car's rear view mirror. The mirror should be placed at the top of the main window. (1p)
 
-**Phase 3** displays a live, horizontally mirrored rear view above the forward scene.
-User acceptance passed for Phase 0 (10/10), Phase 1 (22/22) and Phase 2
-(24/24), totaling 56/56. Phase 3 automated checks passed. All 33 Phase 3
-manual checks are pending. The 1280 x 720 window retains the
+**Phase 4** adds a rounded housing and skips hidden mirror rendering.
+Manual acceptance passed for Phase 0 (10/10), Phase 1 (22/22), Phase 2
+(24/24) and Phase 3 (33/33), totaling 89/89. Phase 4 automated checks
+passed. All 39 Phase 4 manual checks remain pending. The 1280 x 720 window retains the
 title `OpenGL - Assignment 06 - Rear View Mirror`.
 
 ## Controls and orientation
@@ -21,6 +21,7 @@ title `OpenGL - Assignment 06 - Rear View Mirror`.
 | Wheel | Adjust vertical field of view from 20 to 75 degrees |
 | R | Reset position, yaw, pitch and field of view on a press |
 | M | Hide or show the mirror (visible on launch) |
+| B | Switch between Refined (default) and Classic, even while hidden |
 | F | Toggle horizontal inversion (enabled on launch), even while hidden |
 | Escape | Close |
 
@@ -138,8 +139,10 @@ cmake --build --preset release
 
 ### Three rendering passes
 
-1. Render the rear view into the fixed 640 x 240 framebuffer every drawable
-   frame, even when hidden.
+1. Render the rear view into the fixed 640 x 240 framebuffer before each
+   visible overlay. Hidden frames draw only the forward scene. Restoring
+   visibility refreshes the rear image before sampling it. Attachments and
+   geometry remain allocated. Preview always draws the rear scene.
 2. Render the forward scene into the window back buffer.
 3. Draw the mirror before swapping. The noncopyable Mirror owns a static
    VAO/VBO with two counterclockwise triangles and a GLSL 330 Core program.
@@ -147,20 +150,36 @@ cmake --build --preset release
    clip-space positions and bottom-left UVs directly. The fragment shader
    samples the lit RGB image once, optionally replacing u with 1-u. This
    puts red on the left and blue on the right by default. There is no
-   vertical flip, additional lighting, border or CPU readback in normal use.
+   vertical flip, additional image lighting or CPU readback in normal use.
 
 For drawable dimensions W and H in pixels, use n = min(floor(W/20),
 floor(H/10)). The image is 8n by 3n, centered horizontally with a top gap
 of max(1, floor(H/45)) pixels. Whole blocks preserve 8:3 within 40% of
-width and 30% of height. At 1280 x 720 this gives 512 x 192 at (384,512)
+width and 30% of height. At 1280 x 720 Classic gives 512 x 192 at (384,512)
 from the lower left, 16 pixels below the top. Skip the overlay if n is zero.
 Resizing changes the viewport without allocating new geometry or attachments.
 
+Refined keeps the same image dimensions and applies the top gap to the outer
+housing. For image height H in pixels the wall t is floor((H+9)/19) clamped
+to 1..32. The inner radius is floor((H+7)/14) clamped to 1..min(48,floor(H/2)).
+Add t for the outer radius. Move the image down t and expand each side by t.
+At startup the 532 x 212 housing has a 10 px wall, radii 14 and 24, and
+a 16 px gap. The inner image starts at (384,502) from the lower left.
+
+Both styles share a shader and quad. Classic samples the texture directly.
+Refined evaluates a rounded rectangle distance in pixels and offsets it by
+the wall thickness for concentric outer corners. A one-pixel smoothstep
+transition separates the image from the dark rim and the housing from the
+scene. Only the plastic receives a vertical gradient and upper highlight.
+F reverses only the image. Refined uses straight alpha and additive blend
+equations with source alpha and one minus source alpha for RGB. It then
+disables blending and resets factors to ONE and ZERO.
+
 The overlay binds framebuffer zero and draws without clearing, depth testing,
-depth writes, culling, blending or scissoring. It enables all color channels,
+depth writes, culling or scissoring. It enables all color channels,
 unbinds the VAO, program and unit-zero texture after drawing, restores the
 full viewport and enables depth tests and writes for the next frame.
-Settings last until exit. M and F respond only to presses. R resets only
+Settings last until exit. M, F and B respond only to presses. R resets only
 the camera. Minimizing preserves the settings and pose.
 
 ### Off-screen rendering and diagnostic preview
@@ -172,7 +191,7 @@ Run either command from this assignment directory.
 ./build/release/rear_view_mirror.exe --preview-rear
 ~~~
 
-Each drawable frame renders the same scene twice in normal mode. First,
+Visible mirror frames render the scene twice. First,
 the non-mutating rear view uses the current pose and a fixed 35 degree
 vertical FOV, attachment aspect ratio (normally 8:3) and 0.1 to 80 clipping
 range. Second, the window uses the forward view and wheel-controlled FOV.
@@ -180,7 +199,7 @@ Preview replaces the forward draw with a linear color blit from the actual
 rear attachment, centered with bars as needed. Movement, mouse look, reset
 and Escape work through the same callbacks. Zoom affects only the forward
 lens. Preview bypasses the quad and always shows raw blue-left, red-right
-orientation. M and F have no visible effect in this mode.
+orientation. M, F and B have no visible effect in this mode.
 
 Framebuffer owns one FBO, a linear clamp-to-edge RGB8 2D texture without
 mipmaps and a DEPTH_COMPONENT24 renderbuffer. Both read and draw select
@@ -214,12 +233,12 @@ depth coverage and RGB range. Projected 9 x 9 patches on the crates, lamp
 and floor require at least 50 matching color and depth samples each.
 More than 10% of front/rear pixels must differ by over 15 in an RGB channel.
 These checks target the startup view and do not establish exact material accuracy.
-Exit 0 indicates success. PPM readbacks overwrite matching names in build/phase3/.
-The local phase2-*.ppm references were preserved before implementation.
+Exit 0 indicates success. PPM readbacks overwrite matching names in build/phase4/.
+The local phase3-*.ppm references were preserved before implementation.
 They are optional development files and are absent on fresh clones.
 
 Debug and Release passed on AMD Radeon Graphics with OpenGL 3.3 Core.
-Both matched the Phase 2 forward (including hidden mirror), alternate, raw
+Both matched the Phase 3 Classic, non-inverted, rotated, forward (including hidden mirror), alternate, raw
 rear and preview PPM files byte for byte in a separate hash comparison.
 All four missing-resource tests passed in both builds.
 
@@ -241,7 +260,7 @@ at 1280 x 720. Three lifecycle cycles verify deleted handles and render at
 320 x 120, 1280 x 720, 513 x 197 and 640 x 240. Zero, negative and over-limit
 requests preserve the original image. GPU exhaustion was not forced.
 
-Mirror checks require a startup drawable of at least 640 x 240. Both native
+Classic checks require a startup drawable of at least 640 x 240. Both native
 orientations matched all 153600 pixels exactly. At 512 x 192 the CPU
 bilinear reference differed at 8325 pixels (8.46863%) in each orientation.
 Mean absolute channel error was 0.0312636 and maximum error was one level,
@@ -256,8 +275,40 @@ Actual drawable readbacks passed at 1280 x 720, 800 x 600, 600 x 900 and
 tiny and zero sizes. These checks do not establish interactive high-DPI or
 minimize/restore behavior. Local comparison.png combines diagnostic views.
 
+### Phase 4 validation
+
+The smoke test checks the actual rendering path with pass counters. Six
+hidden frames yielded six forward draws, zero rear draws and zero overlays.
+The first restored frame matched a separately rendered fresh framebuffer
+exactly after translation, yaw, pitch and hidden style/inversion changes.
+Twenty hide/show cycles preserved attachment IDs. Preview ignored all
+three toggles. Empty drawable tests issued no passes.
+
+At 1280 x 720 all 98080 opaque image pixels matched Classic exactly in
+both orientations. Outside pixels, transparent corners and main depth were
+unchanged. CPU distance and blend checks permit one 8-bit level for the
+body or resampled image and two at transitions for interpolation plus
+blend rounding. The observed default maximum edge difference was one.
+Actual resize tests covered 800 x 600, 600 x 900 and 1024 x 432.
+Inspect local comparison.png, views.png, corner.png and edge.png in
+build/phase4/ after diagnostic sheet generation. The executable writes PPM
+readbacks only. Physical high-DPI and minimize/restore testing remains pending.
+
+Release smoke tests measure GL_TIME_ELAPSED with the same initial camera
+at 1280 x 720, rotating order, 30 warm-ups and 180 measured frames per mode.
+Queries are collected after submission. No swaps occur inside the benchmark.
+The local Radeon run yielded these GPU milliseconds, excluding presentation.
+
+| Mode | Median | P10 | P90 |
+| --- | ---: | ---: | ---: |
+| Classic (0) | 0.64104 | 0.62848 | 0.77603 |
+| Refined (1) | 0.66218 | 0.64968 | 0.79936 |
+| Hidden (2) | 0.49710 | 0.49244 | 0.51100 |
+
+Timings depend on hardware and load. They do not measure CPU time or FPS.
+
 Test missing scene.vert, concrete.png, mirror.vert and mirror.frag in isolated
-directories under build/phase3:
+directories under build/phase4:
 
 ~~~sh
 cmake -DPRESET=debug -P tests/MissingResources.cmake
@@ -288,6 +339,6 @@ failure tests. CMake presets and .vscode/ define independent local builds.
 - Phase 0: Project Initialization.
 - Phase 1: 3D Scene and Camera.
 - Phase 2: Framebuffer Implementation.
-- Phase 3: Rear View Rendering (current).
-- Phase 4: Mirror Refinement and Validation.
+- Phase 3: Rear View Rendering.
+- Phase 4: Mirror Refinement and Validation (current).
 - Phase 5: Final Submission.

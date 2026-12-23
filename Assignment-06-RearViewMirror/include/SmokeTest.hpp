@@ -135,7 +135,7 @@ inline Image readFrame(std::vector<float>& depth, const char* name, int width, i
               << ", RGB range " << int(*range.first) << "-" << int(*range.second) << '\n';
     require((preview || covered > pixels/2) && *range.second - *range.first > 60, "Empty scene");
     if (!name[0]) return rgb;
-    std::ofstream file(std::string("build/phase3/") + name + ".ppm", std::ios::binary);
+    std::ofstream file(std::string("build/phase4/") + name + ".ppm", std::ios::binary);
     file.exceptions(std::ios::failbit | std::ios::badbit);
     file << "P6\n" << width << ' ' << height << "\n255\n";
     for (int y = height-1; y >= 0; --y)
@@ -160,7 +160,7 @@ inline void validate(const Scene& scene, int w, int h)
     require(camera.view() == initial, "Rear view modified the camera");
     std::cout << "Camera reset and non-mutating rear view passed\n";
 
-    std::filesystem::create_directories("build/phase3");
+    std::filesystem::create_directories("build/phase4");
     auto projection = glm::perspective(glm::radians(camera.fov), float(w)/h, 0.1f, 80.f);
     Framebuffer target(640, 240);
     inspect(target, 640, 240);

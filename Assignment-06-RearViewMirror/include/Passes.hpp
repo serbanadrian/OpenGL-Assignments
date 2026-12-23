@@ -1,5 +1,6 @@
 #pragma once
 #include "Camera.hpp"
+#include "Mirror.hpp"
 #include "Framebuffer.hpp"
 #include "Scene.hpp"
 
@@ -56,4 +57,33 @@ inline void renderForward(const Scene& scene, const Camera& camera, int width, i
     const auto projection = glm::perspective(glm::radians(camera.fov),
                                              float(width)/height, 0.1f, 80.f);
     scene.render(camera.view(), projection, camera.position);
+}
+
+struct PassCounts {
+    int rear = 0, forward = 0, overlay = 0, preview = 0;
+};
+
+inline void renderFrame(const Scene& scene, const Camera& camera, const Framebuffer& target,
+                        const Mirror& mirror, MirrorSettings settings, int w, int h,
+                        bool preview, PassCounts* counts = nullptr)
+{
+    if (w <= 0 || h <= 0) return;
+    const auto area = mirrorLayout(w,h);
+    const bool show = settings.visible && area.width > 0;
+    if (preview || show) {
+        renderRear(scene,camera,target);
+        if (counts) ++counts->rear;
+    }
+    beginWindow(w,h);
+    if (preview) {
+        previewRear(target,w,h);
+        if (counts) ++counts->preview;
+        return;
+    }
+    renderForward(scene,camera,w,h);
+    if (counts) ++counts->forward;
+    if (show) {
+        mirror.draw(target.texture(),w,h,area,settings);
+        if (counts) ++counts->overlay;
+    }
 }
