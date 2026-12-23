@@ -6,8 +6,8 @@ Configure CMake inside the chosen assignment directory.
 
 ## [Assignment 03 - Rotating Dice](Assignment-03-RotatingDice/README.md)
 
-Phase 1 renders a static die with procedural pips and Phong lighting.
-Phase 0 passed 10 manual checks. Phase 1 manual acceptance is pending.
+Phase 2 adds automatic rotation, arrow-key rotation and wheel zoom. Space
+pauses and R resets. Phases 0-1 passed 32 manual checks. Phase 2 awaits acceptance.
 
 ## [Assignment 04 · Lighting Maps and Emission Maps](Assignment-04-EmissionMaps/README.md)
 

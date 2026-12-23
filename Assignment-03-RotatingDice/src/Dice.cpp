@@ -68,15 +68,22 @@ void Dice::draw() const
     glBindVertexArray(0);
 }
 
-View presentation(int width, int height)
+View presentation(int width, int height, const DiceController& controller)
 {
+    if (width <= 0 || height <= 0) throw std::invalid_argument("No drawable area");
     const float aspect = float(width)/height;
-    // Keep vertical framing down to 1:2, then pull back to avoid side clipping.
-    const glm::vec3 eye(0, 0, 10.6f/std::min(1.f, 2.f*aspect));
-    const auto tilt = glm::rotate(glm::mat4(1), glm::radians(24.f), glm::vec3(1,0,0));
-    return {glm::rotate(tilt, glm::radians(-34.f), glm::vec3(0,1,0)),
+    // Retain Phase 1 framing. At close zoom also fit the bounding sphere
+    // inside 95% of the narrower field of view, independent of orientation.
+    const float requested = float(controller.distance()) / std::min(1.f, 2.f*aspect);
+    const float slope = 0.95f * std::min(1.f,aspect) * glm::tan(glm::radians(22.5f));
+    const float fit = glm::sqrt(3.f) / glm::sin(glm::atan(slope));
+    const glm::vec3 eye(0, 0, std::max(requested,fit));
+    const auto tilt = glm::rotate(glm::mat4(1), glm::radians(float(controller.x())), glm::vec3(1,0,0));
+    // At extreme distances keep the depth interval close to the cube.
+    const float nearPlane = eye.z > 46.f ? eye.z - 4.f : 0.1f;
+    return {glm::rotate(tilt, glm::radians(float(controller.y())), glm::vec3(0,1,0)),
             glm::lookAt(eye, glm::vec3(0), glm::vec3(0,1,0)),
-            glm::perspective(glm::radians(45.f), aspect, 0.1f, std::max(50.f,eye.z+4.f)), eye};
+            glm::perspective(glm::radians(45.f), aspect, nearPlane, std::max(50.f,eye.z+4.f)), eye};
 }
 
 void renderDice(const Dice& dice, const Shader& shader, const View& state, int width, int height)

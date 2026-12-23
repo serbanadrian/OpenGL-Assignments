@@ -87,7 +87,9 @@ Frame capture(const Dice& dice, const Shader& shader, const View& view, int w, i
     glReadPixels(0,0,w,h,GL_DEPTH_COMPONENT,GL_FLOAT,f.depth.data());
     glPixelStorei(GL_PACK_ALIGNMENT,4);
     require(glGetError()==GL_NO_ERROR,"GL error during capture");
-    std::ofstream out("build/phase1/"+name+".ppm",std::ios::binary);
+    const std::string folder = name=="default" || name=="alternate" || name.find("face-")==0 ||
+                               name.find("resize-")==0 ? "build/phase1/" : "build/phase2/";
+    std::ofstream out(folder+name+".ppm",std::ios::binary);
     out.exceptions(std::ios::badbit | std::ios::failbit);
     out << "P6\n" << w << " " << h << "\n255\n";
     for (int y=h-1;y>=0;--y)
@@ -225,10 +227,162 @@ void checkView(const Frame& f, const View& view, bool alternate)
     }
     require(brightest-darkest>=35,"Insufficient lighting contrast");
 }
+
+// Extract the silhouette from depth without assuming which faces are visible.
+int bounds(const Frame& f, const View& view, const std::string& name)
+{
+    int left=f.w, right=0, bottom=f.h, top=0, pixels=0;
+    for (int y=0;y<f.h;++y) for (int x=0;x<f.w;++x) {
+        if (f.depth[y*f.w+x]>=1) continue;
+        ++pixels;
+        left=std::min(left,x);
+        right=std::max(right,x);
+        bottom=std::min(bottom,y);
+        top=std::max(top,y);
+    }
+    std::cout << name << " " << f.w << "x" << f.h << " distance " << view.eye.z
+              << " bounds " << left << "," << bottom << ".." << right << "," << top
+              << " pixels " << pixels << '\n';
+    require(pixels>0 && left>0 && bottom>0 && right<f.w-1 && top<f.h-1 &&
+            std::abs(left+right+1-f.w)<0.2*(right-left+1) &&
+            std::abs(bottom+top+1-f.h)<0.2*(top-bottom+1),"Animated framing");
+    require(std::abs(view.projection[0][0]*f.w-view.projection[1][1]*f.h)<0.01f,
+            "Zoom changed proportions");
+    return top-bottom+1;
+}
+
+unsigned observe(const Frame& f, const View& view)
+{
+    unsigned mask=0;
+    std::cout << "Verified faces";
+    for (int id=1; id<=6; ++id) {
+        const auto& face=faces[id-1];
+        const auto n=glm::mat3(view.model)*face.normal;
+        auto sample=[&](glm::vec2 uv, bool hidden) {
+            glm::vec3 local=face.normal+(2*uv.x-1)*face.right+(2*uv.y-1)*face.up;
+            glm::vec3 world=glm::mat3(view.model)*local;
+            auto p=view.projection*view.view*glm::vec4(world,1);
+            int x=int((p.x/p.w+1)*f.w/2), y=int((p.y/p.w+1)*f.h/2);
+            require(x>=0 && x<f.w && y>=0 && y<f.h,"Projected sample outside frame");
+            int k=y*f.w+x;
+            const float delta=0.5f*(p.z/p.w+1)-f.depth[k];
+            require(hidden ? delta>0.00025f : std::abs(delta)<0.00025f,"Animated occlusion");
+            return int(f.rgb[k*3]);
+        };
+        if (n.z < -0.35f) sample({0.5f,0.5f},true);
+        if (n.z < 0.4f) continue; // Exclude grazing faces from pip-center claims.
+        for (auto uv : centers(face))
+            require(sample(uv,false)<40,"Animated pip detached");
+        const int body=sample({0.5f,0.36f},false);
+        const auto point=glm::mat3(view.model)*(face.normal-0.28f*face.up);
+        const auto light=glm::normalize(glm::vec3(-3,4,5)-point);
+        const auto eye=glm::normalize(view.eye-point);
+        const float diffuse=std::max(0.f,glm::dot(n,light));
+        float highlight=std::max(0.f,glm::dot(glm::reflect(-light,n),eye));
+        float red=0.95f*(0.38f+0.62f*diffuse)+(diffuse>0 ? 0.18f*std::pow(highlight,32.f) : 0);
+        require(std::abs(body-255*std::min(red,1.f))<6,"Animated lighting");
+        std::cout << " " << id << "(R=" << body << ")";
+        mask|=1u<<(id-1);
+    }
+    std::cout << '\n';
+    require(mask!=0,"No readable face");
+    return mask;
+}
+
+void advance(DiceController& c, int ticks)
+{
+    for (int i=0;i<ticks;++i) c.update(1.0/60);
+}
+
+void animation(GLFWwindow* window, const Dice& dice, const Shader& shader, int w, int h)
+{
+    DiceController c;
+    auto draw=[&](const std::string& name) {
+        const auto view=presentation(w,h,c);
+        return capture(dice,shader,view,w,h,name);
+    };
+    auto initial=draw("initial");
+    unsigned seen=0;
+    int previous=0;
+    Frame last;
+    for (int ms : {0,500,1000,2000,4000,8000,12000,16000}) {
+        advance(c,(ms-previous)*60/1000);
+        const std::string name=std::string("rotation-")+(ms==0?"000":ms==500?"0":"")+
+                               std::to_string(ms)+"ms";
+        auto frame=draw(name);
+        const auto view=presentation(w,h,c);
+        int height=bounds(frame,view,name);
+        seen|=observe(frame,view);
+        if (!ms) require(initial.rgb==frame.rgb,"Initial frame mismatch");
+        else {
+            int changed=0;
+            for (size_t i=0;i<frame.rgb.size();i+=3)
+                changed+=std::abs(frame.rgb[i]-last.rgb[i])>15;
+            std::cout << "Changed red pixels " << changed << '\n';
+            require(changed>height*height/20,"Stale animation");
+        }
+        last=std::move(frame);
+        previous=ms;
+    }
+    require(seen==63,"Incomplete animated visibility");
+    c.toggle();
+    const auto paused=draw("paused-before");
+    advance(c,600);
+    const auto after=draw("paused-after");
+    require(paused.rgb==after.rgb && paused.depth==after.depth,"Pause drift");
+    c.toggle();
+    advance(c,30);
+    require(draw("resumed").rgb!=paused.rgb,"No resumption");
+    c.zoom(4);
+    c.reset();
+    c.update(0.1,{true,false,false,true});
+    require(draw("reset").rgb==initial.rgb,"Active reset mismatch");
+    c.toggle();
+    c.zoom(-3);
+    c.update(0.1,{false,true,true,false});
+    c.reset();
+    advance(c,120);
+    require(draw("reset-paused").rgb==initial.rgb,"Paused reset mismatch");
+    std::cout << "Pause and both resets exact, resume changed\n";
+
+    Frame lastNear;
+    int originalW,originalH;
+    glfwGetWindowSize(window,&originalW,&originalH);
+    for (auto size : {glm::ivec2(originalW,originalH),{800,600},{600,900},{300,900}}) {
+        glfwSetWindowSize(window,size.x,size.y);
+        glfwPollEvents();
+        glfwGetFramebufferSize(window,&w,&h);
+        require(w>0 && h>0,"Invalid zoom test drawable");
+        for (int ticks : {0,60,240}) {
+            c=DiceController{};
+            advance(c,ticks);
+            int prior=0;
+            for (const char* label : {"far","default","near"}) {
+                c.zoom(prior==0 ? -100 : c.distance()==18 ? 9.25 : 100);
+                const auto view=presentation(w,h,c);
+                const std::string name="zoom-"+std::string(label)+"-"+std::to_string(w)+"x"+
+                                       std::to_string(h)+"-"+std::to_string(ticks);
+                const auto frame=draw(name);
+                const int height=bounds(frame,view,name);
+                require(height>prior,"Zoom did not enlarge die");
+                if (size.x==originalW && ticks==240 && c.distance()==6.5) lastNear=frame;
+                prior=height;
+            }
+        }
+    }
+    require(c.distance()==6.5,"Resize mutated requested distance");
+    glfwSetWindowSize(window,originalW,originalH);
+    glfwPollEvents();
+    glfwGetFramebufferSize(window,&w,&h);
+    require(w>0 && h>0 && presentation(w,h,c).eye.z==6.5f,"Framing not restored");
+    require(draw("returned").rgb==lastNear.rgb,"Returned framing differs");
+}
 } // namespace
 
 void validateDice(GLFWwindow* window, const Dice& dice, const Shader& shader)
 {
+    validateController();
+    std::filesystem::create_directories("build/phase2");
     geometry(dice);
     std::filesystem::create_directories("build/phase1");
     int w,h,windowWidth,windowHeight;
@@ -266,4 +420,7 @@ void validateDice(GLFWwindow* window, const Dice& dice, const Shader& shader)
     }
     glfwSetWindowSize(window,windowWidth,windowHeight);
     glfwPollEvents();
+    glfwGetFramebufferSize(window,&w,&h);
+    require(w>0 && h>0, "No restored drawable");
+    animation(window,dice,shader,w,h);
 }
