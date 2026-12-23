@@ -117,6 +117,33 @@ inline void compare(const Image& a, const Image& b, int width = 0, int height = 
     require(double(sum)/a.size() < 0.05 && changed <= a.size()/300, "RGB mismatch");
 }
 
+inline Image readFrame(std::vector<float>& depth, const char* name, int width, int height, bool custom, bool preview = false)
+{
+    checkTarget(width, height, custom);
+    const size_t pixels = size_t(width)*height;
+    depth.resize(pixels);
+    Image rgb(3 * pixels);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, rgb.data());
+    glReadPixels(0, 0, width, height, GL_DEPTH_COMPONENT, GL_FLOAT, depth.data());
+    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    require(glGetError() == GL_NO_ERROR, "GL error drawing or reading frame");
+    size_t covered = 0;
+    for (auto z : depth) covered += z < 1;
+    auto range = std::minmax_element(rgb.begin(), rgb.end());
+    std::cout << name << " " << width << "x" << height << " depth pixels " << covered
+              << ", RGB range " << int(*range.first) << "-" << int(*range.second) << '\n';
+    require((preview || covered > pixels/2) && *range.second - *range.first > 60, "Empty scene");
+    if (!name[0]) return rgb;
+    std::ofstream file(std::string("build/phase3/") + name + ".ppm", std::ios::binary);
+    file.exceptions(std::ios::failbit | std::ios::badbit);
+    file << "P6\n" << width << ' ' << height << "\n255\n";
+    for (int y = height-1; y >= 0; --y)
+        file.write(reinterpret_cast<const char*>(rgb.data() + size_t(y)*width*3), width*3);
+    file.close();
+    return rgb;
+}
+
 inline void validate(const Scene& scene, int w, int h)
 {
     Camera camera;
@@ -133,36 +160,14 @@ inline void validate(const Scene& scene, int w, int h)
     require(camera.view() == initial, "Rear view modified the camera");
     std::cout << "Camera reset and non-mutating rear view passed\n";
 
-    std::filesystem::create_directories("build/phase2");
+    std::filesystem::create_directories("build/phase3");
     auto projection = glm::perspective(glm::radians(camera.fov), float(w)/h, 0.1f, 80.f);
     Framebuffer target(640, 240);
     inspect(target, 640, 240);
     const size_t count = size_t(w)*h;
     std::vector<float> depth;
     auto read = [&](const char* name, int width, int height, bool custom, bool preview = false) {
-        checkTarget(width, height, custom);
-        const size_t pixels = size_t(width)*height;
-        depth.resize(pixels);
-        Image rgb(3 * pixels);
-        glPixelStorei(GL_PACK_ALIGNMENT, 1);
-        glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, rgb.data());
-        glReadPixels(0, 0, width, height, GL_DEPTH_COMPONENT, GL_FLOAT, depth.data());
-        glPixelStorei(GL_PACK_ALIGNMENT, 4);
-        require(glGetError() == GL_NO_ERROR, "GL error drawing or reading frame");
-        size_t covered = 0;
-        for (auto z : depth) covered += z < 1;
-        auto range = std::minmax_element(rgb.begin(), rgb.end());
-        std::cout << name << " " << width << "x" << height << " depth pixels " << covered
-                  << ", RGB range " << int(*range.first) << "-" << int(*range.second) << '\n';
-        require((preview || covered > pixels/2) && *range.second - *range.first > 60, "Empty scene");
-        if (!name[0]) return rgb;
-        std::ofstream file(std::string("build/phase2/") + name + ".ppm", std::ios::binary);
-        file.exceptions(std::ios::failbit | std::ios::badbit);
-        file << "P6\n" << width << ' ' << height << "\n255\n";
-        for (int y = height-1; y >= 0; --y)
-            file.write(reinterpret_cast<const char*>(rgb.data() + size_t(y)*width*3), width*3);
-        file.close();
-        return rgb;
+        return readFrame(depth, name, width, height, custom, preview);
     };
 
     auto capture = [&](const char* name, const glm::mat4& view) {

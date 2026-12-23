@@ -40,7 +40,7 @@ add_library(stb_image STATIC src/stb_image.cpp)
 target_include_directories(stb_image PUBLIC "${stb_SOURCE_DIR}")
 
 add_executable(rear_view_mirror src/main.cpp src/Cube.cpp src/Shader.cpp src/Scene.cpp
-    src/Framebuffer.cpp)
+    src/Framebuffer.cpp src/Mirror.cpp)
 set_target_properties(rear_view_mirror stb_image PROPERTIES
     CXX_STANDARD 17 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
 target_include_directories(rear_view_mirror PRIVATE include)
