@@ -6,8 +6,8 @@ Configure CMake inside the chosen assignment directory.
 
 ## [Assignment 03 - Rotating Dice](Assignment-03-RotatingDice/README.md)
 
-Phase 0 provides an independent OpenGL 3.3 Core window and smoke test.
-The rotating die and procedural pips are planned. Manual acceptance is pending.
+Phase 1 renders a static die with procedural pips and Phong lighting.
+Phase 0 passed 10 manual checks. Phase 1 manual acceptance is pending.
 
 ## [Assignment 04 · Lighting Maps and Emission Maps](Assignment-04-EmissionMaps/README.md)
 

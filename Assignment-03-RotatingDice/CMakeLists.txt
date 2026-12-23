@@ -35,10 +35,10 @@ set(GLAD_REPRODUCIBLE ON CACHE BOOL "")
 fetch_source(glad Dav1dde/glad v0.1.36 3B407840E2C3AB7896486FE7D2F0324F83F01F943B1B723E79AE4E775E63322B)
 unset(CMAKE_POLICY_VERSION_MINIMUM)
 
-add_executable(rotating_dice src/main.cpp)
+add_executable(rotating_dice src/main.cpp src/Dice.cpp src/Shader.cpp tests/SmokeTest.cpp)
 set_target_properties(rotating_dice PROPERTIES
     CXX_STANDARD 17 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
-target_include_directories(rotating_dice PRIVATE include)
+target_include_directories(rotating_dice PRIVATE include tests)
 target_link_libraries(rotating_dice PRIVATE glfw glad glm::glm OpenGL::GL)
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
